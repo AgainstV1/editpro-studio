@@ -1,7 +1,7 @@
 package com.editpro.studio.ui
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,33 +25,44 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.editpro.studio.media.MediaBitmapCache
 import com.editpro.studio.media.MediaEngine
 import com.editpro.studio.model.AssetKind
 import com.editpro.studio.model.ClipFilters
+import com.editpro.studio.model.MediaAsset
 import com.editpro.studio.model.ScopesMode
 import com.editpro.studio.model.TimelineClip
 import com.editpro.studio.model.TimelineEngine
@@ -82,16 +93,16 @@ fun PreviewCenterPanel(
 ) {
     val palette = LocalEditProPalette.current
     val borderAccent = when (state.workspaceMode) {
-        WorkspaceMode.COLOR -> palette.orange.copy(alpha = 0.45f)
-        WorkspaceMode.MOTION -> palette.purple.copy(alpha = 0.45f)
-        WorkspaceMode.MUSIC -> palette.green.copy(alpha = 0.45f)
-        WorkspaceMode.EDIT -> Color.White.copy(alpha = 0.14f)
+        WorkspaceMode.COLOR -> palette.orange.copy(alpha = 0.55f)
+        WorkspaceMode.MOTION -> palette.purple.copy(alpha = 0.55f)
+        WorkspaceMode.MUSIC -> palette.green.copy(alpha = 0.55f)
+        WorkspaceMode.EDIT -> palette.line
     }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(if (palette.isLight) Color(0xFFE5E8EE) else Color(0xFF101012))
+            .background(palette.stageBg)
     ) {
         // Stage Area
         BoxWithConstraints(
@@ -109,7 +120,7 @@ fun PreviewCenterPanel(
                     .aspectRatio(stageAspect, matchHeightConstraintsFirst = maxWidth / maxHeight > stageAspect)
                     .fillMaxSize()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (state.checkerboardOn) Color(0xFF27272B) else Color(0xFF08080A))
+                    .background(if (state.checkerboardOn) Color(0xFF26272C) else Color(0xFF07080A))
                     .border(1.dp, borderAccent, RoundedCornerShape(10.dp))
                     .clipToBounds()
             ) {
@@ -121,24 +132,16 @@ fun PreviewCenterPanel(
                 val texts = activeResolved.filter { it.clip.track == TimelineTrack.TEXT }
 
                 if (visuals.isEmpty() && texts.isEmpty()) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = if (state.clips.isEmpty()) "Import media or tap Demo Reel, then add a clip to the timeline."
-                            else "No clip at playhead.",
-                            color = Color(0xFF626E82),
-                            fontSize = 13.sp,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "EDIT PRO · NATIVE ANDROID STUDIO",
-                            color = Color(0xFF626E82),
-                            fontSize = 10.sp,
-                            letterSpacing = 1.sp
-                        )
-                    }
+                    Text(
+                        text = if (state.clips.isEmpty()) "Add a clip to the timeline to preview"
+                        else "No clip at playhead",
+                        color = Color(0xFF717888),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 24.dp)
+                    )
                 } else {
-                    // Render Visual Layers (VIDEO 1, VIDEO 2, OVERLAY)
                     for (rc in visuals) {
                         val c = rc.clip
                         val asset = c.assetId?.let { state.assetsById[it] } ?: continue
@@ -155,45 +158,71 @@ fun PreviewCenterPanel(
 
                         val androidColorMatrix = remember(f) { MediaEngine.buildColorMatrix(f) }
                         val composeColorMatrix = remember(androidColorMatrix) { ColorMatrix(androidColorMatrix.array) }
+                        val blurDp = (f.blur * 0.5).toFloat().coerceIn(0f, 12f)
 
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    alpha = finalAlpha
-                                    val sc = (anim.scale / 100.0).toFloat()
-                                    scaleX = sc * (if (c.flipH) -1f else 1f)
-                                    scaleY = sc * squeezeY * (if (c.flipV) -1f else 1f)
-                                    rotationZ = anim.rotation.toFloat()
-                                    rotationX = c.rig.tiltX.toFloat()
-                                    rotationY = c.rig.swivelY.toFloat()
-                                    translationX = (anim.x / 100.0 * size.width).toFloat()
-                                    translationY = (anim.y / 100.0 * size.height).toFloat()
-                                    cameraDistance = 12f * density
-                                }
-                                .clip(RoundedCornerShape(c.cornerRadius.dp))
-                        ) {
+                        val layerModifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = finalAlpha
+                                val sc = (anim.scale / 100.0).toFloat()
+                                scaleX = sc * (if (c.flipH) -1f else 1f)
+                                scaleY = sc * squeezeY * (if (c.flipV) -1f else 1f)
+                                rotationZ = anim.rotation.toFloat()
+                                rotationX = c.rig.tiltX.toFloat()
+                                rotationY = c.rig.swivelY.toFloat()
+                                translationX = (anim.x / 100.0 * size.width).toFloat()
+                                translationY = (anim.y / 100.0 * size.height).toFloat()
+                                cameraDistance = 12f * density
+                            }
+                            .clip(RoundedCornerShape(c.cornerRadius.dp))
+                            .then(if (blurDp > 0.1f) Modifier.blur(blurDp.dp) else Modifier)
+
+                        Box(modifier = layerModifier) {
                             when (asset.kind) {
                                 AssetKind.COLOR -> {
                                     val solidColor = try {
-                                        Color(android.graphics.Color.parseColor(asset.colorHex ?: "#2678ff"))
+                                        Color(android.graphics.Color.parseColor(asset.colorHex ?: "#3B82F6"))
                                     } catch (_: Exception) {
-                                        Color(0xFF2678FF)
+                                        Color(0xFF3B82F6)
                                     }
                                     Box(modifier = Modifier.fillMaxSize().background(solidColor))
                                 }
                                 AssetKind.IMAGE, AssetKind.VIDEO -> {
-                                    val bmp = remember(asset.localPath) {
-                                        asset.localPath?.let { path -> BitmapFactory.decodeFile(path)?.asImageBitmap() }
-                                    }
+                                    val sourceTime = c.trimIn + localT * c.speed
+                                    val bmp = rememberPreviewBitmap(asset = asset, sourceTimeSec = sourceTime)
                                     if (bmp != null) {
-                                        androidx.compose.foundation.Image(
-                                            bitmap = bmp,
-                                            contentDescription = c.label,
-                                            contentScale = ContentScale.Fit,
-                                            colorFilter = ColorFilter.colorMatrix(composeColorMatrix),
-                                            modifier = Modifier.fillMaxSize()
-                                        )
+                                        if (state.gradeSplitOn) {
+                                            val splitFrac = (state.gradeSplitPercent / 100f).coerceIn(0f, 1f)
+                                            // Raw (ungraded) on the right
+                                            Image(
+                                                bitmap = bmp,
+                                                contentDescription = c.label,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                            // Graded on the left
+                                            Image(
+                                                bitmap = bmp,
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Fit,
+                                                colorFilter = ColorFilter.colorMatrix(composeColorMatrix),
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .drawWithContent {
+                                                        clipRect(right = size.width * splitFrac) {
+                                                            this@drawWithContent.drawContent()
+                                                        }
+                                                    }
+                                            )
+                                        } else {
+                                            Image(
+                                                bitmap = bmp,
+                                                contentDescription = c.label,
+                                                contentScale = ContentScale.Fit,
+                                                colorFilter = ColorFilter.colorMatrix(composeColorMatrix),
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
                                     } else {
                                         Box(
                                             contentAlignment = Alignment.Center,
@@ -201,11 +230,16 @@ fun PreviewCenterPanel(
                                                 .fillMaxSize()
                                                 .background(
                                                     Brush.linearGradient(
-                                                        listOf(Color(0xFF102542), Color(0xFFF87060))
+                                                        listOf(Color(0xFF141B2D), Color(0xFF23324D))
                                                     )
                                                 )
                                         ) {
-                                            Text(text = c.label, color = Color.White, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                text = c.label,
+                                                color = Color.White.copy(alpha = 0.85f),
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
                                         }
                                     }
                                 }
@@ -229,7 +263,38 @@ fun PreviewCenterPanel(
                         )
                     }
 
-                    // Render Text & Titles Overlays
+                    // Film Grain Overlay
+                    val maxGrain = visuals.maxOfOrNull { it.clip.filters.grain } ?: 0.0
+                    if (maxGrain > 1.0) {
+                        val grainAlpha = ((maxGrain / 100.0) * 0.22).toFloat().coerceIn(0f, 0.25f)
+                        val seed = (state.playheadSec * 24.0).toInt()
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val step = 10.dp.toPx().coerceAtLeast(8f)
+                            var y = 0f
+                            var row = 0
+                            while (y < size.height) {
+                                var x = 0f
+                                var col = 0
+                                while (x < size.width) {
+                                    val hash = ((row * 73856093) xor (col * 19349663) xor (seed * 83492791)) and 0xFF
+                                    if (hash > 185) {
+                                        val bright = hash > 220
+                                        drawRect(
+                                            color = (if (bright) Color.White else Color.Black).copy(alpha = grainAlpha),
+                                            topLeft = Offset(x, y),
+                                            size = Size(2.5f, 2.5f)
+                                        )
+                                    }
+                                    x += step
+                                    col++
+                                }
+                                y += step
+                                row++
+                            }
+                        }
+                    }
+
+                    // Text & Titles Overlays
                     for (rc in texts) {
                         val c = rc.clip
                         val localT = state.playheadSec - rc.start
@@ -273,7 +338,7 @@ fun PreviewCenterPanel(
                         }
                     }
 
-                    // Interactive Free-Framing Blue Transform Box for Selected Visual Clip
+                    // Interactive Transform Box for Selected Visual Clip
                     val selClip = state.selectedClip
                     if (selClip != null && selClip.track.isVisual && visuals.any { it.clip.id == selClip.id }) {
                         InteractivePreviewTransformBox(
@@ -288,14 +353,14 @@ fun PreviewCenterPanel(
                 if (state.safeGuidesOn) {
                     Canvas(modifier = Modifier.fillMaxSize().padding(18.dp)) {
                         drawRect(
-                            color = Color.White.copy(alpha = 0.55f),
+                            color = Color.White.copy(alpha = 0.5f),
                             style = Stroke(
                                 width = 1.dp.toPx(),
                                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
                             )
                         )
-                        drawLine(Color.White.copy(alpha = 0.25f), Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), 1f)
-                        drawLine(Color.White.copy(alpha = 0.25f), Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), 1f)
+                        drawLine(Color.White.copy(alpha = 0.22f), Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height), 1f)
+                        drawLine(Color.White.copy(alpha = 0.22f), Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), 1f)
                     }
                 }
 
@@ -311,25 +376,9 @@ fun PreviewCenterPanel(
                         onSplitChange = onGradeSplitChange
                     )
                 }
-
-                // UI Zoom HUD pill in bottom-right of stage
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(10.dp)
-                        .background(Color(0xDD151519), RoundedCornerShape(7.dp))
-                        .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(7.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = "UI ${(state.uiZoom * 100).roundToInt()}%",
-                        color = Color(0xFFDDDDDD),
-                        fontSize = 10.sp
-                    )
-                }
             }
 
-            // Floating Live Video Scopes Dock (Colour Mode or Pinned)
+            // Floating Live Video Scopes Dock
             if (state.workspaceMode == WorkspaceMode.COLOR || state.scopesForceOn) {
                 LiveVideoScopesDock(
                     mode = state.scopesMode,
@@ -362,43 +411,44 @@ fun PreviewCenterPanel(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .background(palette.panel.copy(alpha = 0.85f))
+                .background(palette.panel)
                 .border(0.5.dp, palette.line)
                 .padding(horizontal = 12.dp)
         ) {
             TransportButton(label = "|◀", tooltip = "Go to start") { onSeek(0.0) }
             Spacer(modifier = Modifier.width(6.dp))
             TransportButton(label = "−1s", tooltip = "Back one second") { onSeek(state.playheadSec - 1.0) }
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
                     .background(palette.accent)
-                    .clickable(onClick = onPlayPause)
+                    .clickable(role = Role.Button, onClick = onPlayPause)
+                    .semantics { contentDescription = if (state.isPlaying) "Pause" else "Play" }
             ) {
                 Text(
                     text = if (state.isPlaying) "Ⅱ" else "▶",
-                    color = Color.White,
-                    fontSize = 14.sp,
+                    color = palette.accentContent,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             TransportButton(label = "+1s", tooltip = "Forward one second") { onSeek(state.playheadSec + 1.0) }
             Spacer(modifier = Modifier.width(6.dp))
             TransportButton(label = "▶|", tooltip = "Go to end") { onSeek(state.durationSec) }
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(14.dp))
             Text(
                 text = "${formatTimecode(state.playheadSec)} / ${formatTimecode(state.durationSec)}",
                 color = palette.muted,
-                fontSize = 12.sp,
+                fontSize = 11.5.sp,
                 fontFamily = FontFamily.Monospace,
                 modifier = Modifier.width(136.dp),
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             SmileIconButton(
                 icon = SmileIconType.SCOPES,
                 accessibleLabel = "Scopes",
@@ -417,17 +467,46 @@ fun PreviewCenterPanel(
 }
 
 @Composable
+private fun rememberPreviewBitmap(
+    asset: MediaAsset,
+    sourceTimeSec: Double
+): ImageBitmap? {
+    val timeBucket = if (asset.kind == AssetKind.VIDEO) (sourceTimeSec * 4.0).roundToInt() else 0
+    val bmp by produceState<ImageBitmap?>(
+        initialValue = null,
+        key1 = asset.id,
+        key2 = asset.localPath,
+        key3 = timeBucket
+    ) {
+        value = when (asset.kind) {
+            AssetKind.IMAGE -> MediaBitmapCache.loadImage(asset.localPath, maxDim = 1280)
+            AssetKind.VIDEO -> MediaBitmapCache.loadVideoFrame(
+                path = asset.localPath,
+                sourceTimeSec = sourceTimeSec,
+                filmstripPaths = asset.filmstripPaths,
+                durationSec = asset.durationSec,
+                maxWidth = 960
+            )
+            else -> null
+        }
+    }
+    return bmp
+}
+
+@Composable
 private fun TransportButton(label: String, tooltip: String, onClick: () -> Unit) {
     val palette = LocalEditProPalette.current
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(34.dp)
+            .size(32.dp)
             .clip(CircleShape)
             .background(palette.controlBg)
-            .clickable(onClick = onClick)
+            .border(0.75.dp, palette.line, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = tooltip }
     ) {
-        Text(text = label, color = palette.text, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text(text = label, color = palette.text, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -437,9 +516,16 @@ private fun InteractivePreviewTransformBox(
     onSnapHistory: () -> Unit,
     onUpdateClip: ((TimelineClip) -> TimelineClip) -> Unit
 ) {
+    val palette = LocalEditProPalette.current
+    val latestSnap by rememberUpdatedState(onSnapHistory)
+    val latestUpdate by rememberUpdatedState(onUpdateClip)
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val stageW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val stageH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        val latestStageW by rememberUpdatedState(stageW)
+        val latestStageH by rememberUpdatedState(stageH)
+
         val scalePct = clip.scale.coerceIn(10.0, 250.0).toFloat() / 100f
         val boxW = (stageW * scalePct).coerceIn(48f, stageW)
         val boxH = (stageH * scalePct).coerceIn(36f, stageH)
@@ -453,16 +539,16 @@ private fun InteractivePreviewTransformBox(
                     width = (boxW / (stageW / maxWidth.value)).dp,
                     height = (boxH / (stageH / maxHeight.value)).dp
                 )
-                .border(1.dp, Color(0xFF0A84FF))
-                .background(Color(0x140A84FF))
+                .border(1.dp, palette.accent.copy(alpha = 0.9f))
+                .background(palette.accent.copy(alpha = 0.06f))
                 .pointerInput(clip.id) {
                     detectDragGestures(
-                        onDragStart = { onSnapHistory() },
+                        onDragStart = { latestSnap() },
                         onDrag = { change, dragAmount ->
                             change.consume()
-                            val dxPct = (dragAmount.x / stageW) * 100.0
-                            val dyPct = (dragAmount.y / stageH) * 100.0
-                            onUpdateClip { cur ->
+                            val dxPct = (dragAmount.x / latestStageW) * 100.0
+                            val dyPct = (dragAmount.y / latestStageH) * 100.0
+                            latestUpdate { cur ->
                                 var nx = (cur.x + dxPct).coerceIn(-100.0, 100.0)
                                 var ny = (cur.y + dyPct).coerceIn(-100.0, 100.0)
                                 if (abs(nx) < 1.5) nx = 0.0
@@ -473,30 +559,19 @@ private fun InteractivePreviewTransformBox(
                     )
                 }
         ) {
-            Text(
-                text = "DRAG TO POSITION",
-                color = Color.White,
-                fontSize = 8.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .background(Color(0xFF0A84FF), RoundedCornerShape(bottomEnd = 4.dp))
-                    .padding(horizontal = 5.dp, vertical = 2.dp)
-            )
-            // Resize handle in bottom-right corner
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .size(14.dp)
-                    .background(Color(0xFF0A84FF), RoundedCornerShape(3.dp))
+                    .background(palette.accent, RoundedCornerShape(3.dp))
                     .border(1.5.dp, Color.White, RoundedCornerShape(3.dp))
                     .pointerInput(clip.id) {
                         detectDragGestures(
-                            onDragStart = { onSnapHistory() },
+                            onDragStart = { latestSnap() },
                             onDrag = { change, dragAmount ->
                                 change.consume()
-                                val deltaScale = (dragAmount.x / stageW) * 200.0
-                                onUpdateClip { cur ->
+                                val deltaScale = (dragAmount.x / latestStageW) * 200.0
+                                latestUpdate { cur ->
                                     cur.copy(scale = (cur.scale + deltaScale).coerceIn(10.0, 250.0))
                                 }
                             }
@@ -512,39 +587,46 @@ private fun GradeSplitWipeHandle(
     splitPercent: Float,
     onSplitChange: (Float) -> Unit
 ) {
+    val palette = LocalEditProPalette.current
+    val latestSplit by rememberUpdatedState(splitPercent)
+    val latestOnChange by rememberUpdatedState(onSplitChange)
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val w = constraints.maxWidth.toFloat().coerceAtLeast(1f)
+        val latestW by rememberUpdatedState(w)
         val xPx = (w * (splitPercent / 100f)).roundToInt()
 
         Box(
             modifier = Modifier
-                .offset { IntOffset(xPx, 0) }
+                .offset { IntOffset(xPx - 12, 0) }
                 .fillMaxHeight()
                 .width(24.dp)
                 .pointerInput(Unit) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
-                        val nextPct = splitPercent + (dragAmount.x / w) * 100f
-                        onSplitChange(nextPct)
+                        val nextPct = (latestSplit + (dragAmount.x / latestW) * 100f).coerceIn(2f, 98f)
+                        latestOnChange(nextPct)
                     }
                 }
         ) {
             Box(
                 modifier = Modifier
-                    .width(2.dp)
+                    .align(Alignment.Center)
+                    .width(1.5.dp)
                     .fillMaxHeight()
-                    .background(Color(0xFFFF9F0A))
+                    .background(palette.orange)
             )
             Text(
                 text = "GRADE ◀ ▶ RAW",
-                color = Color(0xFFFF9F0A),
+                color = palette.orange,
                 fontSize = 8.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier
+                    .align(Alignment.TopCenter)
                     .padding(top = 10.dp)
-                    .background(Color(0xE0141418), RoundedCornerShape(99.dp))
-                    .border(0.5.dp, Color(0xFFFF9F0A), RoundedCornerShape(99.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .background(Color(0xE6121317), RoundedCornerShape(99.dp))
+                    .border(0.75.dp, palette.orange.copy(alpha = 0.8f), RoundedCornerShape(99.dp))
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
             )
         }
     }
@@ -555,7 +637,7 @@ private fun MotionHudCanvas(selectedClip: TimelineClip?) {
     Canvas(modifier = Modifier.fillMaxSize()) {
         val w = size.width
         val h = size.height
-        val gridColor = Color(0x38BF5AF2)
+        val gridColor = Color(0x38A855F7)
         listOf(1f / 3f, 2f / 3f).forEach { p ->
             drawLine(gridColor, Offset(w * p, 0f), Offset(w * p, h), 1f)
             drawLine(gridColor, Offset(0f, h * p), Offset(w, h * p), 1f)
@@ -568,11 +650,11 @@ private fun MotionHudCanvas(selectedClip: TimelineClip?) {
                 val py = h * (0.5f + (k.y.toFloat() / 100f) * 0.5f)
                 if (idx == 0) path.moveTo(px, py) else path.lineTo(px, py)
             }
-            drawPath(path, Color(0xFFFFD60A), style = Stroke(width = 2.dp.toPx()))
+            drawPath(path, Color(0xFFFACC15), style = Stroke(width = 2.dp.toPx()))
             ks.forEach { k ->
                 val px = w * (0.5f + (k.x.toFloat() / 100f) * 0.5f)
                 val py = h * (0.5f + (k.y.toFloat() / 100f) * 0.5f)
-                drawCircle(Color(0xFFFFD60A), radius = 4.5.dp.toPx(), center = Offset(px, py))
+                drawCircle(Color(0xFFFACC15), radius = 4.dp.toPx(), center = Offset(px, py))
             }
         }
     }
@@ -590,9 +672,9 @@ private fun LiveVideoScopesDock(
     Column(
         modifier = modifier
             .width(232.dp)
-            .clip(RoundedCornerShape(11.dp))
-            .background(Color(0xDC141418))
-            .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xE6121317))
+            .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
             .padding(8.dp)
     ) {
         Row(
@@ -601,17 +683,18 @@ private fun LiveVideoScopesDock(
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = "LIVE SCOPES",
-                color = palette.muted,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold
+                text = "SCOPES",
+                color = Color(0xFF9CA3AF),
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.8.sp
             )
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 ScopesMode.entries.forEach { sm ->
                     val active = sm == mode
                     Text(
                         text = sm.label,
-                        color = if (active) Color.White else palette.muted,
+                        color = if (active) Color.White else Color(0xFF9CA3AF),
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier
@@ -623,11 +706,11 @@ private fun LiveVideoScopesDock(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(5.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(92.dp)
+                .height(88.dp)
                 .clip(RoundedCornerShape(7.dp))
                 .background(Color(0xFF08090C))
         ) {
@@ -646,7 +729,7 @@ private fun LiveVideoScopesDock(
             when (mode) {
                 ScopesMode.PARADE -> {
                     val third = w / 3f
-                    val colors = listOf(Color(0x99FF453A), Color(0x9930D158), Color(0xAA0A84FF))
+                    val colors = listOf(Color(0x99EF4444), Color(0x9922C55E), Color(0xAA3B82F6))
                     val shifts = listOf(rShift, gShift, bShift)
                     for (ch in 0..2) {
                         for (sx in 0 until 48) {
@@ -666,11 +749,11 @@ private fun LiveVideoScopesDock(
                         val wave = (0.5f + 0.35f * sin(u * 6.28f + playheadSec.toFloat() * 1.5f) * cos(u * 3.14f))
                         val luma = (((wave - 0.5f) * ct + 0.5f) * br).coerceIn(0.05f, 0.95f)
                         val py = h - 4f - luma * (h - 8f)
-                        drawRect(Color(0x9964D2FF), Offset(px, py - 6f), Size(2.5f, 12f))
+                        drawRect(Color(0x9938BDF8), Offset(px, py - 6f), Size(2.5f, 12f))
                     }
                 }
                 ScopesMode.HISTOGRAM -> {
-                    val strokes = listOf(Color(0xFFFF453A), Color(0xFF30D158), Color(0xFF0A84FF))
+                    val strokes = listOf(Color(0xFFEF4444), Color(0xFF22C55E), Color(0xFF3B82F6))
                     val shifts = listOf(rShift, gShift, bShift)
                     for (ch in 0..2) {
                         val path = Path()
@@ -705,23 +788,34 @@ private fun MusicSpectrumMeterDock(
     Column(
         modifier = modifier
             .width(244.dp)
-            .clip(RoundedCornerShape(11.dp))
-            .background(Color(0xDC141418))
-            .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(11.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xE6121317))
+            .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
             .padding(8.dp)
     ) {
         Row(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("MASTER BUS · EQ & LUFS", color = Color(0xFF9A9AA3), fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
-            Text("${"%.1f".format(lufs)} LUFS", color = Color(0xFF30D158), fontSize = 9.5.sp, fontFamily = FontFamily.Monospace)
+            Text(
+                "MASTER · EQ",
+                color = Color(0xFF9CA3AF),
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.8.sp
+            )
+            Text(
+                "${"%.1f".format(lufs)} LUFS",
+                color = Color(0xFF22C55E),
+                fontSize = 9.5.sp,
+                fontFamily = FontFamily.Monospace
+            )
         }
-        Spacer(modifier = Modifier.height(5.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(62.dp)
                 .clip(RoundedCornerShape(7.dp))
                 .background(Color(0xFF08090C))
         ) {
@@ -738,17 +832,16 @@ private fun MusicSpectrumMeterDock(
                 val amp = (wave * vol.toFloat() * (0.6f + eqBoost * 0.7f)).coerceIn(0.08f, 0.95f)
                 val bh = amp * (h - 10f)
                 drawRect(
-                    brush = Brush.verticalGradient(listOf(Color(0xFFFF453A), Color(0xFFFFD60A), Color(0xFF30D158))),
+                    brush = Brush.verticalGradient(listOf(Color(0xFFEF4444), Color(0xFFFACC15), Color(0xFF22C55E))),
                     topLeft = Offset(4f + i * bw, h - 4f - bh),
                     size = Size(max(2f, bw - 2f), bh)
                 )
             }
-            // Stereo L/R vertical VU bars
             for (ch in 0..1) {
                 val x = w - 26f + ch * 11f
                 val level = ((if (isPlaying) 0.68f else 0.28f) * vol.toFloat() * (if (ch == 0) 1f else 0.94f)).coerceIn(0.08f, 0.95f)
                 val bh = level * (h - 12f)
-                drawRect(Color(0xFF30D158), Offset(x, h - 4f - bh), Size(8f, bh))
+                drawRect(Color(0xFF22C55E), Offset(x, h - 4f - bh), Size(8f, bh))
             }
         }
     }

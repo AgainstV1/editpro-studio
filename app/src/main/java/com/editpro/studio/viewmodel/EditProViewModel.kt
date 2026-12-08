@@ -86,7 +86,7 @@ data class AgentMessage(val role: String, val text: String)
 
 data class EditorUiState(
     val projectName: String = "Untitled Project",
-    val saveStatus: String = "Local project · ready",
+    val saveStatus: String = "Ready",
     val projectSettings: ProjectSettings = ProjectSettings(),
     val assets: List<MediaAsset> = emptyList(),
     val clips: List<TimelineClip> = emptyList(),
@@ -134,7 +134,7 @@ data class EditorUiState(
     val renderQueue: List<RenderJob> = emptyList(),
     val isExporting: Boolean = false,
     val exportProgressPct: Int = 0,
-    val exportStatusText: String = "Android Hardware Turbo encoder ready · zero external dependencies.",
+    val exportStatusText: String = "Ready to export",
     val lastExportedFilePath: String? = null,
     // Modals
     val showExportModal: Boolean = false,
@@ -174,23 +174,29 @@ data class EditorUiState(
     val agentMessages: List<AgentMessage> = emptyList(),
     val showAgentChat: Boolean = false
 ) {
-    val assetsById: Map<String, MediaAsset>
-        get() = assets.associateBy { it.id }
+    val assetsById: Map<String, MediaAsset> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        assets.associateBy { it.id }
+    }
 
-    val resolvedClips: List<ResolvedClip>
-        get() = TimelineEngine.starts(clips, assetsById)
+    val resolvedClips: List<ResolvedClip> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        TimelineEngine.starts(clips, assetsById)
+    }
 
-    val selectedClip: TimelineClip?
-        get() = clips.find { it.id == selectedClipId }
+    val selectedClip: TimelineClip? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        clips.find { it.id == selectedClipId }
+    }
 
-    val selectedAsset: MediaAsset?
-        get() = assets.find { it.id == selectedAssetId }
+    val selectedAsset: MediaAsset? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        assets.find { it.id == selectedAssetId }
+    }
 
-    val allEquipmentRigs: Map<String, EquipmentRigPreset>
-        get() = PresetCatalog.builtinEquipmentRigs + customEquipmentRigs
+    val allEquipmentRigs: Map<String, EquipmentRigPreset> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        PresetCatalog.builtinEquipmentRigs + customEquipmentRigs
+    }
 
-    val allAudioGear: Map<String, AudioGearPreset>
-        get() = PresetCatalog.builtinAudioGear + customAudioGear
+    val allAudioGear: Map<String, AudioGearPreset> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        PresetCatalog.builtinAudioGear + customAudioGear
+    }
 
     companion object {
         val defaultShortcuts: Map<String, String> = linkedMapOf(
@@ -230,6 +236,7 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
     private var playbackJob: Job? = null
     private var autosaveJob: Job? = null
     private var exportJob: Job? = null
+    private var toastJob: Job? = null
     private val previewAudio = PreviewAudioEngine()
     private var mcpServer: McpServer? = null
     private var agentJob: Job? = null
@@ -311,9 +318,10 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun showToast(msg: String) {
+        toastJob?.cancel()
         _uiState.update { it.copy(toastMessage = msg) }
-        viewModelScope.launch {
-            delay(3000L)
+        toastJob = viewModelScope.launch {
+            delay(2800L)
             _uiState.update { if (it.toastMessage == msg) it.copy(toastMessage = null) else it }
         }
     }
@@ -450,7 +458,7 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
         val next = !_uiState.value.isLightTheme
         prefs.edit().putBoolean("light_theme", next).apply()
         _uiState.update { it.copy(isLightTheme = next) }
-        showToast(if (next) "☀ Light Mode On (Shortcut: Alt+L)" else "☾ Dark Mode On (Shortcut: Alt+L)")
+        showToast(if (next) "Light mode" else "Dark mode")
     }
 
     fun toggleMagneticSnap() {
@@ -496,7 +504,7 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
     fun toggleGradeSplitWipe() {
         val next = !_uiState.value.gradeSplitOn
         _uiState.update { it.copy(gradeSplitOn = next) }
-        showToast(if (next) "Split-screen Before/After grade wipe ON" else "Split-screen grade wipe OFF")
+        showToast(if (next) "Grade split enabled" else "Grade split disabled")
     }
 
     fun setGradeSplitPercent(pct: Float) {
@@ -506,7 +514,7 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
     fun toggleScopesPinned() {
         val next = !_uiState.value.scopesForceOn
         _uiState.update { it.copy(scopesForceOn = next) }
-        showToast(if (next) "Live RGB Scopes pinned on" else "Live RGB Scopes set to auto (Colour mode)")
+        showToast(if (next) "Scopes pinned" else "Scopes auto")
     }
 
     fun setScopesMode(mode: ScopesMode) {
@@ -2032,7 +2040,11 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
     }
 
     override fun onCleared() {
+        playbackJob?.cancel()
+        autosaveJob?.cancel()
+        toastJob?.cancel()
         previewAudio.stop()
+        com.editpro.studio.media.MediaBitmapCache.clear()
         mcpServer?.stop()
         mcpServer = null
         super.onCleared()

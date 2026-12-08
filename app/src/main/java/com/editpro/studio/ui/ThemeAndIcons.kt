@@ -1,6 +1,5 @@
 package com.editpro.studio.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,10 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -30,12 +27,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -66,55 +61,70 @@ data class EditProPalette(
     val clipImage: Color,
     val clipText: Color,
     val timelineBg: Color,
-    val rulerBg: Color
+    val rulerBg: Color,
+    val activeControlBg: Color = controlHover,
+    val surfaceSubtle: Color = panel2,
+    val stageBg: Color = bg,
+    val accentSoft: Color = accent.copy(alpha = 0.16f),
+    val accentContent: Color = Color.White
 )
 
 val DarkEditProPalette = EditProPalette(
     isLight = false,
-    bg = Color(0xFF161618),
-    panel = Color(0xFF232326),
-    panel2 = Color(0xFF2C2C31),
-    line = Color(0x17FFFFFF),
-    text = Color(0xFFF5F5F7),
-    muted = Color(0xFF9A9AA3),
-    accent = Color(0xFF0A84FF),
-    cyan = Color(0xFF64D2FF),
-    orange = Color(0xFFFF9F0A),
-    red = Color(0xFFFF453A),
-    green = Color(0xFF30D158),
-    purple = Color(0xFFBF5AF2),
-    controlBg = Color(0x14FFFFFF),
-    controlHover = Color(0x24FFFFFF),
-    clipVideo = Color(0xFF35679F),
-    clipAudio = Color(0xFF2D7A6B),
-    clipImage = Color(0xFF7653A8),
-    clipText = Color(0xFFA8741F),
-    timelineBg = Color(0xFF1B1B1D),
-    rulerBg = Color(0xFF1B1B1D)
+    bg = Color(0xFF0D0E10),
+    panel = Color(0xFF15161A),
+    panel2 = Color(0xFF1D1F25),
+    line = Color(0xFF272A32),
+    text = Color(0xFFF3F4F6),
+    muted = Color(0xFF8C92A0),
+    accent = Color(0xFF3B82F6),
+    cyan = Color(0xFF38BDF8),
+    orange = Color(0xFFF59E0B),
+    red = Color(0xFFEF4444),
+    green = Color(0xFF22C55E),
+    purple = Color(0xFFA855F7),
+    controlBg = Color(0xFF1E2026),
+    controlHover = Color(0xFF282B33),
+    clipVideo = Color(0xFF2B5B8C),
+    clipAudio = Color(0xFF236E5E),
+    clipImage = Color(0xFF634896),
+    clipText = Color(0xFF9C6B1E),
+    timelineBg = Color(0xFF111215),
+    rulerBg = Color(0xFF16181D),
+    activeControlBg = Color(0xFF2B2F3A),
+    surfaceSubtle = Color(0xFF101114),
+    stageBg = Color(0xFF0A0B0D),
+    accentSoft = Color(0x2B3B82F6),
+    accentContent = Color(0xFFFFFFFF)
 )
 
 val LightEditProPalette = EditProPalette(
     isLight = true,
-    bg = Color(0xFFEEF0F4),
-    panel = Color(0xFFF8F9FC),
-    panel2 = Color(0xFFFFFFFF),
-    line = Color(0xFFD6DAE3),
-    text = Color(0xFF20232B),
-    muted = Color(0xFF697181),
-    accent = Color(0xFF1769D2),
-    cyan = Color(0xFF138D82),
-    orange = Color(0xFFB46B17),
-    red = Color(0xFFD93850),
-    green = Color(0xFF1F9D4C),
-    purple = Color(0xFF8A3FFC),
-    controlBg = Color(0xFFE9ECF2),
-    controlHover = Color(0xFFDFE4EC),
-    clipVideo = Color(0xFF35679F),
-    clipAudio = Color(0xFF2D7A6B),
-    clipImage = Color(0xFF7653A8),
-    clipText = Color(0xFFA8741F),
-    timelineBg = Color(0xFFF0F2F6),
-    rulerBg = Color(0xFFE8EBF1)
+    bg = Color(0xFFF3F4F7),
+    panel = Color(0xFFFFFFFF),
+    panel2 = Color(0xFFF7F8FA),
+    line = Color(0xFFE1E4EC),
+    text = Color(0xFF121418),
+    muted = Color(0xFF646C7A),
+    accent = Color(0xFF2563EB),
+    cyan = Color(0xFF0284C7),
+    orange = Color(0xFFD97706),
+    red = Color(0xFFDC2626),
+    green = Color(0xFF16A34A),
+    purple = Color(0xFF7C3AED),
+    controlBg = Color(0xFFF0F2F6),
+    controlHover = Color(0xFFE5E8F0),
+    clipVideo = Color(0xFF31649A),
+    clipAudio = Color(0xFF257363),
+    clipImage = Color(0xFF6E4EA4),
+    clipText = Color(0xFFA6721F),
+    timelineBg = Color(0xFFF5F6F9),
+    rulerBg = Color(0xFFECEEF3),
+    activeControlBg = Color(0xFFFFFFFF),
+    surfaceSubtle = Color(0xFFF4F6FA),
+    stageBg = Color(0xFFE6E9F0),
+    accentSoft = Color(0x1F2563EB),
+    accentContent = Color(0xFFFFFFFF)
 )
 
 val LocalEditProPalette = staticCompositionLocalOf { DarkEditProPalette }
@@ -130,18 +140,24 @@ fun EditProStudioTheme(
             primary = palette.accent,
             background = palette.bg,
             surface = palette.panel,
-            onPrimary = Color.White,
+            surfaceVariant = palette.panel2,
+            outline = palette.line,
+            onPrimary = palette.accentContent,
             onBackground = palette.text,
-            onSurface = palette.text
+            onSurface = palette.text,
+            onSurfaceVariant = palette.muted
         )
     } else {
         darkColorScheme(
             primary = palette.accent,
             background = palette.bg,
             surface = palette.panel,
-            onPrimary = Color.White,
+            surfaceVariant = palette.panel2,
+            outline = palette.line,
+            onPrimary = palette.accentContent,
             onBackground = palette.text,
-            onSurface = palette.text
+            onSurface = palette.text,
+            onSurfaceVariant = palette.muted
         )
     }
 
@@ -157,12 +173,10 @@ enum class SmileIconType {
     MODE_EDIT, MODE_COLOR, MODE_MOTION, MODE_MUSIC,
     NEW_PROJ, OPEN_PROJ, SAVE_PROJ, PRESETS, TOOLS, EXPORT_VID, IMPORT_MEDIA,
     ADD_TEXT, SPLIT, TRASH, UNDO, REDO, SHORTCUTS,
-    ZOOM_OUT, ZOOM_IN, ZOOM_CLIP, FOLLOW, DEMO, SCOPES, SPLIT_WIPE, RESET
+    ZOOM_OUT, ZOOM_IN, ZOOM_CLIP, FOLLOW, DEMO, SCOPES, SPLIT_WIPE, RESET,
+    THEME_TOGGLE
 }
 
-/**
- * Renders EditPro's signature minimalist vector icons with subtle curved smile arcs.
- */
 @Composable
 fun SmileVectorIcon(
     type: SmileIconType,
@@ -172,154 +186,205 @@ fun SmileVectorIcon(
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val stroke = Stroke(width = w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-
-        fun DrawScope.drawSmileArc(x1: Float, y1: Float, cx: Float, cy: Float, x2: Float, y2: Float) {
-            val p = Path().apply {
-                moveTo(w * x1, h * y1)
-                quadraticBezierTo(w * cx, h * cy, w * x2, h * y2)
-            }
-            drawPath(p, color = tint, style = stroke)
-        }
+        val sw = (w * 0.105f).coerceAtLeast(1.25f)
+        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
         when (type) {
             SmileIconType.MODE_EDIT -> {
-                drawRoundRect(tint, Offset(w * 0.12f, h * 0.15f), Size(w * 0.76f, h * 0.7f), CornerRadius(w * 0.15f), stroke)
-                drawLine(tint, Offset(w * 0.31f, h * 0.38f), Offset(w * 0.69f, h * 0.38f), stroke.width, StrokeCap.Round)
-                drawSmileArc(0.32f, 0.63f, 0.50f, 0.76f, 0.68f, 0.63f)
+                drawRoundRect(
+                    tint,
+                    Offset(w * 0.14f, h * 0.18f),
+                    Size(w * 0.72f, h * 0.64f),
+                    CornerRadius(w * 0.14f),
+                    stroke
+                )
+                drawLine(tint, Offset(w * 0.42f, h * 0.18f), Offset(w * 0.42f, h * 0.82f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.14f, h * 0.50f), Offset(w * 0.42f, h * 0.50f), sw, StrokeCap.Round)
             }
             SmileIconType.MODE_COLOR -> {
-                drawCircle(tint, radius = w * 0.38f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
-                drawCircle(tint, radius = w * 0.06f, center = Offset(w * 0.37f, h * 0.39f))
-                drawCircle(tint, radius = w * 0.06f, center = Offset(w * 0.63f, h * 0.39f))
-                drawSmileArc(0.32f, 0.61f, 0.50f, 0.76f, 0.68f, 0.61f)
+                drawCircle(tint, radius = w * 0.23f, center = Offset(w * 0.50f, h * 0.34f), style = stroke)
+                drawCircle(tint, radius = w * 0.23f, center = Offset(w * 0.34f, h * 0.62f), style = stroke)
+                drawCircle(tint, radius = w * 0.23f, center = Offset(w * 0.66f, h * 0.62f), style = stroke)
             }
             SmileIconType.MODE_MOTION -> {
                 val diamond = Path().apply {
-                    moveTo(w * 0.5f, h * 0.12f)
-                    lineTo(w * 0.85f, h * 0.48f)
-                    lineTo(w * 0.5f, h * 0.84f)
-                    lineTo(w * 0.15f, h * 0.48f)
+                    moveTo(w * 0.50f, h * 0.14f)
+                    lineTo(w * 0.84f, h * 0.50f)
+                    lineTo(w * 0.50f, h * 0.86f)
+                    lineTo(w * 0.16f, h * 0.50f)
                     close()
                 }
                 drawPath(diamond, tint, style = stroke)
-                drawSmileArc(0.34f, 0.53f, 0.50f, 0.66f, 0.66f, 0.53f)
+                drawCircle(tint, radius = w * 0.08f, center = Offset(w * 0.50f, h * 0.50f))
             }
             SmileIconType.MODE_MUSIC -> {
-                drawLine(tint, Offset(w * 0.2f, h * 0.42f), Offset(w * 0.2f, h * 0.56f), stroke.width, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.4f, h * 0.28f), Offset(w * 0.4f, h * 0.60f), stroke.width, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.6f, h * 0.28f), Offset(w * 0.6f, h * 0.60f), stroke.width, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.8f, h * 0.42f), Offset(w * 0.8f, h * 0.56f), stroke.width, StrokeCap.Round)
-                drawSmileArc(0.28f, 0.73f, 0.50f, 0.88f, 0.72f, 0.73f)
+                drawLine(tint, Offset(w * 0.20f, h * 0.40f), Offset(w * 0.20f, h * 0.60f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.40f, h * 0.22f), Offset(w * 0.40f, h * 0.78f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.60f, h * 0.30f), Offset(w * 0.60f, h * 0.70f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.80f, h * 0.42f), Offset(w * 0.80f, h * 0.58f), sw, StrokeCap.Round)
             }
             SmileIconType.NEW_PROJ, SmileIconType.IMPORT_MEDIA -> {
-                drawLine(tint, Offset(w * 0.5f, h * 0.22f), Offset(w * 0.5f, h * 0.62f), stroke.width, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.3f, h * 0.42f), Offset(w * 0.7f, h * 0.42f), stroke.width, StrokeCap.Round)
-                drawSmileArc(0.26f, 0.72f, 0.50f, 0.86f, 0.74f, 0.72f)
+                drawLine(tint, Offset(w * 0.50f, h * 0.20f), Offset(w * 0.50f, h * 0.80f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.20f, h * 0.50f), Offset(w * 0.80f, h * 0.50f), sw, StrokeCap.Round)
             }
             SmileIconType.OPEN_PROJ -> {
-                drawRoundRect(tint, Offset(w * 0.14f, h * 0.28f), Size(w * 0.72f, h * 0.52f), CornerRadius(w * 0.12f), stroke)
-                drawSmileArc(0.33f, 0.60f, 0.50f, 0.72f, 0.67f, 0.60f)
+                val folder = Path().apply {
+                    moveTo(w * 0.14f, h * 0.28f)
+                    lineTo(w * 0.42f, h * 0.28f)
+                    lineTo(w * 0.52f, h * 0.38f)
+                    lineTo(w * 0.86f, h * 0.38f)
+                    lineTo(w * 0.86f, h * 0.78f)
+                    lineTo(w * 0.14f, h * 0.78f)
+                    close()
+                }
+                drawPath(folder, tint, style = stroke)
             }
             SmileIconType.SAVE_PROJ -> {
-                drawRoundRect(tint, Offset(w * 0.16f, h * 0.16f), Size(w * 0.68f, h * 0.68f), CornerRadius(w * 0.12f), stroke)
-                drawSmileArc(0.32f, 0.64f, 0.50f, 0.76f, 0.68f, 0.64f)
+                drawRoundRect(
+                    tint,
+                    Offset(w * 0.16f, h * 0.16f),
+                    Size(w * 0.68f, h * 0.68f),
+                    CornerRadius(w * 0.12f),
+                    stroke
+                )
+                drawRect(tint, Offset(w * 0.32f, h * 0.16f), Size(w * 0.36f, h * 0.24f), style = stroke)
+                drawLine(tint, Offset(w * 0.32f, h * 0.66f), Offset(w * 0.68f, h * 0.66f), sw, StrokeCap.Round)
             }
             SmileIconType.PRESETS -> {
-                drawCircle(tint, radius = w * 0.36f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
-                drawSmileArc(0.34f, 0.54f, 0.50f, 0.68f, 0.66f, 0.54f)
+                drawRoundRect(tint, Offset(w * 0.16f, h * 0.16f), Size(w * 0.28f, h * 0.28f), CornerRadius(w * 0.06f), stroke)
+                drawRoundRect(tint, Offset(w * 0.56f, h * 0.16f), Size(w * 0.28f, h * 0.28f), CornerRadius(w * 0.06f), stroke)
+                drawRoundRect(tint, Offset(w * 0.16f, h * 0.56f), Size(w * 0.28f, h * 0.28f), CornerRadius(w * 0.06f), stroke)
+                drawRoundRect(tint, Offset(w * 0.56f, h * 0.56f), Size(w * 0.28f, h * 0.28f), CornerRadius(w * 0.06f), stroke)
             }
             SmileIconType.TOOLS -> {
-                drawCircle(tint, radius = w * 0.36f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
-                drawCircle(tint, radius = w * 0.05f, center = Offset(w * 0.38f, h * 0.4f))
-                drawCircle(tint, radius = w * 0.05f, center = Offset(w * 0.62f, h * 0.4f))
-                drawSmileArc(0.33f, 0.61f, 0.50f, 0.74f, 0.67f, 0.61f)
+                drawLine(tint, Offset(w * 0.16f, h * 0.30f), Offset(w * 0.84f, h * 0.30f), sw, StrokeCap.Round)
+                drawCircle(tint, radius = w * 0.09f, center = Offset(w * 0.38f, h * 0.30f))
+                drawLine(tint, Offset(w * 0.16f, h * 0.70f), Offset(w * 0.84f, h * 0.70f), sw, StrokeCap.Round)
+                drawCircle(tint, radius = w * 0.09f, center = Offset(w * 0.64f, h * 0.70f))
             }
             SmileIconType.EXPORT_VID -> {
-                drawLine(tint, Offset(w * 0.5f, h * 0.16f), Offset(w * 0.5f, h * 0.58f), stroke.width, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.32f, h * 0.34f), Offset(w * 0.5f, h * 0.16f), stroke.width, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.68f, h * 0.34f), Offset(w * 0.5f, h * 0.16f), stroke.width, StrokeCap.Round)
-                drawSmileArc(0.20f, 0.64f, 0.50f, 0.86f, 0.80f, 0.64f)
+                drawLine(tint, Offset(w * 0.50f, h * 0.18f), Offset(w * 0.50f, h * 0.64f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.32f, h * 0.36f), Offset(w * 0.50f, h * 0.18f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.68f, h * 0.36f), Offset(w * 0.50f, h * 0.18f), sw, StrokeCap.Round)
+                val tray = Path().apply {
+                    moveTo(w * 0.18f, h * 0.60f)
+                    lineTo(w * 0.18f, h * 0.80f)
+                    lineTo(w * 0.82f, h * 0.80f)
+                    lineTo(w * 0.82f, h * 0.60f)
+                }
+                drawPath(tray, tint, style = stroke)
             }
             SmileIconType.ADD_TEXT -> {
-                drawLine(tint, Offset(w * 0.25f, h * 0.22f), Offset(w * 0.75f, h * 0.22f), stroke.width, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.5f, h * 0.22f), Offset(w * 0.5f, h * 0.62f), stroke.width, StrokeCap.Round)
-                drawSmileArc(0.30f, 0.72f, 0.50f, 0.85f, 0.70f, 0.72f)
+                drawLine(tint, Offset(w * 0.22f, h * 0.22f), Offset(w * 0.78f, h * 0.22f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.50f, h * 0.22f), Offset(w * 0.50f, h * 0.80f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.38f, h * 0.80f), Offset(w * 0.62f, h * 0.80f), sw, StrokeCap.Round)
             }
             SmileIconType.SPLIT -> {
-                drawCircle(tint, radius = w * 0.11f, center = Offset(w * 0.31f, h * 0.31f), style = stroke)
-                drawCircle(tint, radius = w * 0.11f, center = Offset(w * 0.69f, h * 0.31f), style = stroke)
-                drawLine(tint, Offset(w * 0.39f, h * 0.39f), Offset(w * 0.69f, h * 0.69f), stroke.width, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.61f, h * 0.39f), Offset(w * 0.31f, h * 0.69f), stroke.width, StrokeCap.Round)
-                drawSmileArc(0.31f, 0.79f, 0.50f, 0.90f, 0.69f, 0.79f)
+                drawCircle(tint, radius = w * 0.11f, center = Offset(w * 0.30f, h * 0.30f), style = stroke)
+                drawCircle(tint, radius = w * 0.11f, center = Offset(w * 0.30f, h * 0.70f), style = stroke)
+                drawLine(tint, Offset(w * 0.40f, h * 0.36f), Offset(w * 0.82f, h * 0.70f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.40f, h * 0.64f), Offset(w * 0.82f, h * 0.30f), sw, StrokeCap.Round)
             }
             SmileIconType.TRASH -> {
-                drawLine(tint, Offset(w * 0.22f, h * 0.28f), Offset(w * 0.78f, h * 0.28f), stroke.width, StrokeCap.Round)
-                drawRoundRect(tint, Offset(w * 0.30f, h * 0.28f), Size(w * 0.40f, h * 0.52f), CornerRadius(w * 0.08f), stroke)
-                drawSmileArc(0.38f, 0.61f, 0.50f, 0.70f, 0.62f, 0.61f)
+                drawLine(tint, Offset(w * 0.20f, h * 0.28f), Offset(w * 0.80f, h * 0.28f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.38f, h * 0.18f), Offset(w * 0.62f, h * 0.18f), sw, StrokeCap.Round)
+                drawRoundRect(tint, Offset(w * 0.28f, h * 0.28f), Size(w * 0.44f, h * 0.54f), CornerRadius(w * 0.08f), stroke)
+                drawLine(tint, Offset(w * 0.44f, h * 0.44f), Offset(w * 0.44f, h * 0.68f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.56f, h * 0.44f), Offset(w * 0.56f, h * 0.68f), sw, StrokeCap.Round)
             }
             SmileIconType.UNDO -> {
-                drawLine(tint, Offset(w * 0.2f, h * 0.44f), Offset(w * 0.4f, h * 0.25f), stroke.width, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.2f, h * 0.44f), Offset(w * 0.4f, h * 0.62f), stroke.width, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.22f, h * 0.44f), Offset(w * 0.72f, h * 0.44f), stroke.width, StrokeCap.Round)
-                drawSmileArc(0.35f, 0.68f, 0.55f, 0.80f, 0.75f, 0.68f)
+                drawLine(tint, Offset(w * 0.22f, h * 0.42f), Offset(w * 0.42f, h * 0.24f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.22f, h * 0.42f), Offset(w * 0.42f, h * 0.60f), sw, StrokeCap.Round)
+                val arc = Path().apply {
+                    moveTo(w * 0.24f, h * 0.42f)
+                    lineTo(w * 0.62f, h * 0.42f)
+                    quadraticBezierTo(w * 0.82f, h * 0.42f, w * 0.82f, h * 0.60f)
+                    quadraticBezierTo(w * 0.82f, h * 0.78f, w * 0.62f, h * 0.78f)
+                    lineTo(w * 0.46f, h * 0.78f)
+                }
+                drawPath(arc, tint, style = stroke)
             }
             SmileIconType.REDO -> {
-                drawLine(tint, Offset(w * 0.8f, h * 0.44f), Offset(w * 0.6f, h * 0.25f), stroke.width, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.8f, h * 0.44f), Offset(w * 0.6f, h * 0.62f), stroke.width, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.28f, h * 0.44f), Offset(w * 0.78f, h * 0.44f), stroke.width, StrokeCap.Round)
-                drawSmileArc(0.25f, 0.68f, 0.45f, 0.80f, 0.65f, 0.68f)
+                drawLine(tint, Offset(w * 0.78f, h * 0.42f), Offset(w * 0.58f, h * 0.24f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.78f, h * 0.42f), Offset(w * 0.58f, h * 0.60f), sw, StrokeCap.Round)
+                val arc = Path().apply {
+                    moveTo(w * 0.76f, h * 0.42f)
+                    lineTo(w * 0.38f, h * 0.42f)
+                    quadraticBezierTo(w * 0.18f, h * 0.42f, w * 0.18f, h * 0.60f)
+                    quadraticBezierTo(w * 0.18f, h * 0.78f, w * 0.38f, h * 0.78f)
+                    lineTo(w * 0.54f, h * 0.78f)
+                }
+                drawPath(arc, tint, style = stroke)
             }
             SmileIconType.SHORTCUTS, SmileIconType.ZOOM_CLIP -> {
-                drawRoundRect(tint, Offset(w * 0.14f, h * 0.22f), Size(w * 0.72f, h * 0.56f), CornerRadius(w * 0.12f), stroke)
-                drawSmileArc(0.32f, 0.58f, 0.50f, 0.72f, 0.68f, 0.58f)
+                drawRoundRect(tint, Offset(w * 0.14f, h * 0.24f), Size(w * 0.72f, h * 0.52f), CornerRadius(w * 0.12f), stroke)
+                drawLine(tint, Offset(w * 0.30f, h * 0.42f), Offset(w * 0.70f, h * 0.42f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.36f, h * 0.60f), Offset(w * 0.64f, h * 0.60f), sw, StrokeCap.Round)
             }
             SmileIconType.ZOOM_OUT -> {
-                drawCircle(tint, radius = w * 0.29f, center = Offset(w * 0.45f, h * 0.45f), style = stroke)
-                drawLine(tint, Offset(w * 0.32f, h * 0.45f), Offset(w * 0.58f, h * 0.45f), stroke.width, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.66f, h * 0.66f), Offset(w * 0.85f, h * 0.85f), stroke.width, StrokeCap.Round)
+                drawCircle(tint, radius = w * 0.28f, center = Offset(w * 0.44f, h * 0.44f), style = stroke)
+                drawLine(tint, Offset(w * 0.32f, h * 0.44f), Offset(w * 0.56f, h * 0.44f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.65f, h * 0.65f), Offset(w * 0.84f, h * 0.84f), sw, StrokeCap.Round)
             }
             SmileIconType.ZOOM_IN -> {
-                drawCircle(tint, radius = w * 0.29f, center = Offset(w * 0.45f, h * 0.45f), style = stroke)
-                drawLine(tint, Offset(w * 0.32f, h * 0.45f), Offset(w * 0.58f, h * 0.45f), stroke.width, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.45f, h * 0.32f), Offset(w * 0.45f, h * 0.58f), stroke.width, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.66f, h * 0.66f), Offset(w * 0.85f, h * 0.85f), stroke.width, StrokeCap.Round)
+                drawCircle(tint, radius = w * 0.28f, center = Offset(w * 0.44f, h * 0.44f), style = stroke)
+                drawLine(tint, Offset(w * 0.32f, h * 0.44f), Offset(w * 0.56f, h * 0.44f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.44f, h * 0.32f), Offset(w * 0.44f, h * 0.56f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.65f, h * 0.65f), Offset(w * 0.84f, h * 0.84f), sw, StrokeCap.Round)
             }
             SmileIconType.FOLLOW -> {
-                drawLine(tint, Offset(w * 0.5f, h * 0.16f), Offset(w * 0.5f, h * 0.84f), stroke.width, StrokeCap.Round)
-                drawSmileArc(0.30f, 0.66f, 0.50f, 0.80f, 0.70f, 0.66f)
+                drawLine(tint, Offset(w * 0.50f, h * 0.16f), Offset(w * 0.50f, h * 0.84f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.24f, h * 0.50f), Offset(w * 0.76f, h * 0.50f), sw, StrokeCap.Round)
+                drawCircle(tint, radius = w * 0.12f, center = Offset(w * 0.50f, h * 0.50f), style = stroke)
             }
             SmileIconType.DEMO -> {
-                drawCircle(tint, radius = w * 0.38f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
+                drawCircle(tint, radius = w * 0.36f, center = Offset(w * 0.50f, h * 0.50f), style = stroke)
                 val tri = Path().apply {
                     moveTo(w * 0.42f, h * 0.34f)
-                    lineTo(w * 0.66f, h * 0.48f)
-                    lineTo(w * 0.42f, h * 0.62f)
+                    lineTo(w * 0.68f, h * 0.50f)
+                    lineTo(w * 0.42f, h * 0.66f)
                     close()
                 }
                 drawPath(tri, tint)
-                drawSmileArc(0.32f, 0.72f, 0.50f, 0.82f, 0.68f, 0.72f)
             }
             SmileIconType.SCOPES -> {
-                drawRoundRect(tint, Offset(w * 0.12f, h * 0.16f), Size(w * 0.76f, h * 0.68f), CornerRadius(w * 0.12f), stroke)
+                drawRoundRect(tint, Offset(w * 0.12f, h * 0.18f), Size(w * 0.76f, h * 0.64f), CornerRadius(w * 0.12f), stroke)
                 val wave = Path().apply {
-                    moveTo(w * 0.22f, h * 0.60f)
-                    lineTo(w * 0.35f, h * 0.40f)
-                    lineTo(w * 0.49f, h * 0.65f)
+                    moveTo(w * 0.22f, h * 0.58f)
+                    lineTo(w * 0.36f, h * 0.38f)
+                    lineTo(w * 0.50f, h * 0.64f)
                     lineTo(w * 0.64f, h * 0.32f)
-                    lineTo(w * 0.78f, h * 0.58f)
+                    lineTo(w * 0.78f, h * 0.56f)
                 }
                 drawPath(wave, tint, style = stroke)
-                drawSmileArc(0.32f, 0.73f, 0.50f, 0.82f, 0.68f, 0.73f)
             }
             SmileIconType.SPLIT_WIPE -> {
-                drawRoundRect(tint, Offset(w * 0.12f, h * 0.16f), Size(w * 0.76f, h * 0.68f), CornerRadius(w * 0.12f), stroke)
-                drawLine(tint, Offset(w * 0.5f, h * 0.16f), Offset(w * 0.5f, h * 0.84f), stroke.width, StrokeCap.Round)
-                drawSmileArc(0.30f, 0.62f, 0.50f, 0.76f, 0.70f, 0.62f)
+                drawRoundRect(tint, Offset(w * 0.14f, h * 0.18f), Size(w * 0.72f, h * 0.64f), CornerRadius(w * 0.12f), stroke)
+                drawLine(tint, Offset(w * 0.50f, h * 0.14f), Offset(w * 0.50f, h * 0.86f), sw, StrokeCap.Round)
             }
             SmileIconType.RESET -> {
-                drawCircle(tint, radius = w * 0.34f, center = Offset(w * 0.5f, h * 0.5f), style = stroke)
-                drawSmileArc(0.35f, 0.58f, 0.50f, 0.70f, 0.65f, 0.58f)
+                drawArc(
+                    color = tint,
+                    startAngle = -55f,
+                    sweepAngle = 290f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.18f, h * 0.18f),
+                    size = Size(w * 0.64f, h * 0.64f),
+                    style = stroke
+                )
+                drawLine(tint, Offset(w * 0.66f, h * 0.18f), Offset(w * 0.82f, h * 0.26f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.82f, h * 0.26f), Offset(w * 0.74f, h * 0.42f), sw, StrokeCap.Round)
+            }
+            SmileIconType.THEME_TOGGLE -> {
+                drawCircle(tint, radius = w * 0.32f, center = Offset(w * 0.50f, h * 0.50f), style = stroke)
+                drawArc(
+                    color = tint,
+                    startAngle = -90f,
+                    sweepAngle = 180f,
+                    useCenter = true,
+                    topLeft = Offset(w * 0.18f, h * 0.18f),
+                    size = Size(w * 0.64f, h * 0.64f)
+                )
             }
         }
     }
@@ -330,7 +395,6 @@ fun SmileIconButton(
     icon: SmileIconType,
     accessibleLabel: String,
     shortcutBadge: String? = null,
-    /** Short visible caption. Icon-only buttons are unidentifiable at a glance. */
     label: String? = null,
     isPrimary: Boolean = false,
     isDanger: Boolean = false,
@@ -340,18 +404,27 @@ fun SmileIconButton(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalEditProPalette.current
-    // A 30dp target is fine with a mouse and fiddly with a thumb, so phones get 44dp.
-    val touchMin = if (rememberIsCompact()) 44.dp else 30.dp
-    val bgBrush = when {
-        isPrimary -> Brush.verticalGradient(listOf(Color(0xFF2997FF), Color(0xFF0071E3)))
-        isActive -> Brush.verticalGradient(listOf(Color(0xFF194F78), Color(0xFF123A5C)))
-        else -> Brush.verticalGradient(listOf(palette.controlBg, palette.controlBg))
+    val compact = rememberIsCompact()
+    val touchMin = if (compact) 40.dp else 30.dp
+
+    val bgColor = when {
+        !enabled -> palette.controlBg.copy(alpha = 0.45f)
+        isPrimary -> palette.accent
+        isActive -> palette.accentSoft
+        else -> palette.controlBg
+    }
+    val borderColor = when {
+        !enabled -> palette.line.copy(alpha = 0.5f)
+        isPrimary -> palette.accent
+        isActive -> palette.accent.copy(alpha = 0.7f)
+        isDanger -> palette.red.copy(alpha = 0.35f)
+        else -> palette.line
     }
     val contentColor = when {
-        !enabled -> palette.muted.copy(alpha = 0.4f)
-        isPrimary -> Color.White
+        !enabled -> palette.muted.copy(alpha = 0.45f)
+        isPrimary -> palette.accentContent
         isDanger -> palette.red
-        isActive -> Color(0xFFD9F0FF)
+        isActive -> palette.accent
         else -> palette.text
     }
 
@@ -360,16 +433,12 @@ fun SmileIconButton(
         horizontalArrangement = Arrangement.Center,
         modifier = modifier
             .heightIn(min = touchMin)
-            .widthIn(min = if (rememberIsCompact()) 44.dp else 32.dp)
+            .widthIn(min = if (compact) 40.dp else 30.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(bgBrush)
-            .border(
-                width = 0.5.dp,
-                color = if (isActive) palette.accent.copy(alpha = 0.7f) else palette.line,
-                shape = RoundedCornerShape(8.dp)
-            )
+            .background(bgColor)
+            .border(width = 0.75.dp, color = borderColor, shape = RoundedCornerShape(8.dp))
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 5.dp)
+            .padding(horizontal = if (label.isNullOrBlank()) 8.dp else 10.dp, vertical = 5.dp)
             .semantics { contentDescription = accessibleLabel }
     ) {
         SmileVectorIcon(type = icon, tint = contentColor)
@@ -378,41 +447,58 @@ fun SmileIconButton(
             Text(
                 text = label,
                 color = contentColor,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 11.5.sp,
+                fontWeight = if (isPrimary) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1
             )
         }
         if (!shortcutBadge.isNullOrEmpty()) {
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(5.dp))
             Text(
                 text = shortcutBadge,
                 color = contentColor.copy(alpha = 0.65f),
                 fontSize = 9.sp,
                 fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Medium,
                 modifier = Modifier
-                    .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(4.dp))
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(contentColor.copy(alpha = 0.10f))
                     .padding(horizontal = 4.dp, vertical = 1.dp)
             )
         }
     }
 }
 
-/**
- * Plain app wordmark.
- *
- * This used to draw three macOS-style window dots. They read as buttons, have no meaning on
- * Android, and only added clutter, so they are gone; the actions they carried now live in the
- * Tools panel.
- */
 @Composable
 fun AppWordmark(title: String = "Edit Pro") {
     val palette = LocalEditProPalette.current
-    Text(
-        text = title,
-        color = palette.text,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.SemiBold
-    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(22.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(palette.accent)
+        ) {
+            Canvas(modifier = Modifier.size(12.dp)) {
+                val p = Path().apply {
+                    moveTo(size.width * 0.28f, size.height * 0.18f)
+                    lineTo(size.width * 0.84f, size.height * 0.50f)
+                    lineTo(size.width * 0.28f, size.height * 0.82f)
+                    close()
+                }
+                drawPath(p, Color.White)
+            }
+        }
+        Text(
+            text = title,
+            color = palette.text,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.2).sp
+        )
+    }
 }

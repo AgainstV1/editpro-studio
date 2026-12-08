@@ -2,6 +2,7 @@ package com.editpro.studio.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -32,13 +34,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/**
- * Lightweight landing screen shown before the editor.
- *
- * Honest about the platform: an Android app cannot browse the user's storage on its own,
- * so "recent projects" is a record of what was saved through the picker — not a live scan
- * of the file system. Opening always goes through the system file picker.
- */
 @Composable
 fun ProjectHomeScreen(
     state: EditorUiState,
@@ -56,111 +51,170 @@ fun ProjectHomeScreen(
         contentAlignment = Alignment.Center
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier
-                .widthIn(max = 720.dp)
+                .widthIn(max = 640.dp)
                 .fillMaxWidth()
                 .padding(24.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .background(palette.panel)
-                .border(0.5.dp, palette.line, RoundedCornerShape(18.dp))
-                .padding(24.dp)
+                .border(0.75.dp, palette.line, RoundedCornerShape(20.dp))
+                .padding(28.dp)
         ) {
-            AppWordmark(title = "Edit Pro Studio")
-            Text("Your projects", color = palette.text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                "Android does not let an app browse your storage by itself, so this list is a " +
-                    "record of the projects you have saved — the files stay wherever you put them. " +
-                    "“Open” always asks you to pick the file.",
-                color = palette.muted,
-                fontSize = 12.sp
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                AppWordmark(title = "Edit Pro")
+                Text(
+                    text = "STUDIO",
+                    color = palette.muted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.4.sp
+                )
+            }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Projects",
+                    color = palette.text,
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.4).sp
+                )
+                Text(
+                    text = "Start a new timeline or open a saved project.",
+                    color = palette.muted,
+                    fontSize = 12.5.sp
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 InspectorActionButton(
-                    text = "＋ New project",
+                    text = "New Project",
                     isPrimary = true,
                     modifier = Modifier.weight(1f),
                     onClick = onNewProject
                 )
                 InspectorActionButton(
-                    text = "Open project…",
+                    text = "Open Project…",
                     modifier = Modifier.weight(1f),
                     onClick = onOpenProject
                 )
             }
 
             if (state.clips.isNotEmpty() || state.assets.isNotEmpty()) {
-                InspectorActionButton(
-                    text = "Continue current project  ·  ${state.clips.size} clip(s)",
-                    onClick = onContinue
-                )
-            }
-
-            SectionHeader("RECENT")
-            if (state.recentProjects.isEmpty()) {
-                Text(
-                    "Nothing saved yet. Create a project, then use Save to record it here.",
-                    color = palette.muted,
-                    fontSize = 12.sp
-                )
-            } else {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 260.dp)
-                        .verticalScroll(rememberScrollState())
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.accentSoft)
+                        .border(0.75.dp, palette.accent.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                        .clickable(onClick = onContinue)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
-                    state.recentProjects.forEach { rp ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.controlBg)
-                                .padding(10.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = rp.name,
-                                    color = palette.text,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = state.projectName.ifBlank { "Untitled Project" },
+                            color = palette.text,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${state.clips.size} clips · ${formatTimecode(state.durationSec)}",
+                            color = palette.muted,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    Text(
+                        text = "Resume →",
+                        color = palette.accent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader("RECENT")
+                if (state.recentProjects.isEmpty()) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.surfaceSubtle)
+                            .border(0.75.dp, palette.line, RoundedCornerShape(12.dp))
+                            .padding(vertical = 22.dp, horizontal = 16.dp)
+                    ) {
+                        Text(
+                            text = "No recent projects yet",
+                            color = palette.muted,
+                            fontSize = 12.sp
+                        )
+                    }
+                } else {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 240.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        state.recentProjects.forEach { rp ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.surfaceSubtle)
+                                    .border(0.75.dp, palette.line, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = rp.name,
+                                        color = palette.text,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${rp.clipCount} clips · ${formatTimecode(rp.durationSec)} · ${formatRecentTime(rp.savedAtEpochMs)}",
+                                        color = palette.muted,
+                                        fontSize = 10.5.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                InspectorActionButton(
+                                    text = "Open",
+                                    modifier = Modifier.width(74.dp),
+                                    onClick = onOpenProject
                                 )
-                                Text(
-                                    text = "${rp.clipCount} clips · ${formatTimecode(rp.durationSec)} · saved ${formatRecentTime(rp.savedAtEpochMs)}",
-                                    color = palette.muted,
-                                    fontSize = 10.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                Spacer(modifier = Modifier.width(6.dp))
+                                InspectorActionButton(
+                                    text = "Remove",
+                                    modifier = Modifier.width(80.dp),
+                                    onClick = { onRemoveRecent(rp.name) }
                                 )
                             }
-                            InspectorActionButton(
-                                text = "Open…",
-                                modifier = Modifier.width(88.dp),
-                                onClick = onOpenProject
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            InspectorActionButton(
-                                text = "Remove",
-                                modifier = Modifier.width(92.dp),
-                                onClick = { onRemoveRecent(rp.name) }
-                            )
                         }
                     }
                 }
-                Text(
-                    "Remove only clears this entry — it never deletes your saved file.",
-                    color = palette.muted,
-                    fontSize = 10.5.sp
-                )
             }
 
             Spacer(modifier = Modifier.height(2.dp))
-            InspectorActionButton(text = "Enter editor  ▶", onClick = onContinue)
+            InspectorActionButton(text = "Open Editor", onClick = onContinue)
         }
     }
 }
