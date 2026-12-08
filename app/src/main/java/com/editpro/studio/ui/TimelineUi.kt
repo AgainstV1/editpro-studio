@@ -24,19 +24,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,13 +51,11 @@ import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.editpro.studio.model.AssetKind
@@ -73,7 +71,6 @@ import com.editpro.studio.viewmodel.EditorUiState
 import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -90,10 +87,6 @@ fun niceTimelineStep(raw: Double): Double {
     return stepFactor * p
 }
 
-/**
- * Where the timeline content sits on screen, in root coordinates, so a drag coming from the media
- * library can be turned into a track and a time. Reported by [TimelinePanel] as it lays out.
- */
 data class TimelineDropGeometry(
     val contentStartX: Float,
     val tracksTopY: Float,
@@ -137,36 +130,38 @@ fun TimelinePanel(
 ) {
     val palette = LocalEditProPalette.current
     val density = LocalDensity.current
-    // On a phone the toolbar has more controls than fit, so it scrolls instead of clipping.
     val compact = rememberIsCompact()
+    val latestOnSeek by rememberUpdatedState(onSeek)
+    val latestPlayhead by rememberUpdatedState(state.playheadSec)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(palette.timelineBg)
     ) {
-        // Focused Timeline Toolbar matching `#edit-pro-clean-workspace`
+        // Timeline Toolbar
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(44.dp)
-                .background(palette.panel.copy(alpha = 0.9f))
+                .background(palette.panel)
                 .border(0.5.dp, palette.line)
                 .then(if (compact) Modifier.horizontalScroll(rememberScrollState()) else Modifier)
                 .padding(horizontal = 10.dp)
         ) {
-            SmileIconButton(icon = SmileIconType.ADD_TEXT, accessibleLabel = "＋ Text", shortcutBadge = "T", onClick = onAddText)
-            SmileIconButton(icon = SmileIconType.SPLIT, accessibleLabel = "Split (S)", shortcutBadge = "S", onClick = onSplit)
+            SmileIconButton(icon = SmileIconType.ADD_TEXT, accessibleLabel = "Add Text", shortcutBadge = "T", onClick = onAddText)
+            SmileIconButton(icon = SmileIconType.SPLIT, accessibleLabel = "Split", shortcutBadge = "S", onClick = onSplit)
             SmileIconButton(icon = SmileIconType.TRASH, accessibleLabel = "Delete", isDanger = true, onClick = onDelete)
-            SmileIconButton(icon = SmileIconType.UNDO, accessibleLabel = "Undo (Ctrl+Z)", enabled = state.canUndo, onClick = onUndo)
-            SmileIconButton(icon = SmileIconType.REDO, accessibleLabel = "Redo (Ctrl+Shift+Z)", enabled = state.canRedo, onClick = onRedo)
+            SmileIconButton(icon = SmileIconType.UNDO, accessibleLabel = "Undo", enabled = state.canUndo, onClick = onUndo)
+            SmileIconButton(icon = SmileIconType.REDO, accessibleLabel = "Redo", enabled = state.canRedo, onClick = onRedo)
 
-            // The playhead readout doubles as a scrub control - drag it sideways to seek.
+            Spacer(modifier = Modifier.width(4.dp))
+
             DraggableTimecode(
                 seconds = state.playheadSec,
-                onDelta = { delta -> onSeek((state.playheadSec + delta).coerceAtLeast(0.0)) },
+                onDelta = { delta -> latestOnSeek((latestPlayhead + delta).coerceAtLeast(0.0)) },
                 secondsPerDp = 0.05,
                 color = palette.text,
                 fontSize = 12.sp,
@@ -175,9 +170,9 @@ fun TimelinePanel(
             Text(
                 text = "/ ${formatTimecode(state.durationSec)}",
                 color = palette.muted,
-                fontSize = 10.sp,
+                fontSize = 10.5.sp,
                 fontFamily = FontFamily.Monospace,
-                modifier = Modifier.padding(start = 4.dp)
+                modifier = Modifier.padding(start = 2.dp)
             )
 
             if (!compact) Spacer(modifier = Modifier.weight(1f))
@@ -187,7 +182,7 @@ fun TimelinePanel(
                 onValueChange = { onZoomChange(it.toDouble()) },
                 valueRange = 5f..180f,
                 colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
+                    thumbColor = palette.accent,
                     activeTrackColor = palette.accent,
                     inactiveTrackColor = palette.line
                 ),
@@ -210,7 +205,7 @@ fun TimelinePanel(
                 .fillMaxWidth()
         ) {
             val viewportWidthDp = maxWidth
-            val trackHeaderWidthDp = 78.dp
+            val trackHeaderWidthDp = 82.dp
             val totalDur = max(10.0, state.durationSec + 5.0)
             val effectiveScaleDpPerSec = if (state.timelineAutoFit) {
                 val availDp = max(180f, (viewportWidthDp - trackHeaderWidthDp).value)
@@ -224,8 +219,22 @@ fun TimelinePanel(
             val vScroll = rememberScrollState()
             val rowHeightDp = if (state.timelineCompact) 42.dp else 54.dp
 
+            // Auto-follow playhead when enabled
+            val playheadPx = with(density) { (state.playheadSec * effectiveScaleDpPerSec).dp.toPx() }
+            val laneViewportPx = with(density) { (viewportWidthDp - trackHeaderWidthDp).toPx() }.coerceAtLeast(1f)
+            LaunchedEffect(state.playheadSec, state.timelineFollowPlayhead, state.isPlaying) {
+                if (state.timelineFollowPlayhead && hScroll.maxValue > 0) {
+                    val leftEdge = hScroll.value.toFloat()
+                    val rightEdge = leftEdge + laneViewportPx
+                    if (playheadPx < leftEdge + 24f || playheadPx > rightEdge - 48f) {
+                        val target = (playheadPx - laneViewportPx * 0.3f).roundToInt().coerceIn(0, hScroll.maxValue)
+                        hScroll.scrollTo(target)
+                    }
+                }
+            }
+
             Row(modifier = Modifier.fillMaxSize()) {
-                // Sticky Left Column: Header + Track Labels with L / H / M / S controls
+                // Sticky Left Track Header Column
                 Column(
                     modifier = Modifier
                         .width(trackHeaderWidthDp)
@@ -233,7 +242,6 @@ fun TimelinePanel(
                         .background(palette.panel)
                         .border(0.5.dp, palette.line)
                 ) {
-                    // Top-left corner matching Ruler height
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
@@ -242,7 +250,13 @@ fun TimelinePanel(
                             .background(palette.rulerBg)
                             .border(0.5.dp, palette.line)
                     ) {
-                        Text("TRACKS", color = palette.muted, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            "TRACKS",
+                            color = palette.muted,
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp
+                        )
                     }
 
                     Column(modifier = Modifier.verticalScroll(vScroll)) {
@@ -259,16 +273,16 @@ fun TimelinePanel(
                                     .fillMaxWidth()
                                     .height(trackHeight)
                                     .border(0.5.dp, palette.line)
-                                    .padding(horizontal = 3.dp)
+                                    .padding(horizontal = 4.dp)
                             ) {
                                 Text(
                                     text = track.label,
-                                    color = palette.muted,
+                                    color = if (ts.hidden) palette.muted.copy(alpha = 0.45f) else palette.text.copy(alpha = 0.85f),
                                     fontSize = 8.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1
                                 )
-                                Spacer(modifier = Modifier.height(2.dp))
+                                Spacer(modifier = Modifier.height(3.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                     TrackMiniToggle("L", ts.locked) { onToggleTrackLock(track) }
                                     TrackMiniToggle("H", ts.hidden) { onToggleTrackHidden(track) }
@@ -289,8 +303,6 @@ fun TimelinePanel(
                         .fillMaxHeight()
                         .horizontalScroll(hScroll)
                         .then(
-                            // Optional scrub mode: with a mouse, just moving over the timeline
-                            // moves the playhead - no click needed.
                             if (state.scrubFollow) {
                                 Modifier.pointerInput(state.scrubFollow, effectiveScaleDpPerSec) {
                                     awaitPointerEventScope {
@@ -303,7 +315,7 @@ fun TimelinePanel(
                                                 if (x != null) {
                                                     val sec = ((x + hScroll.value) / density.density) /
                                                         effectiveScaleDpPerSec
-                                                    onSeek(max(0.0, sec))
+                                                    latestOnSeek(max(0.0, sec))
                                                 }
                                             }
                                         }
@@ -330,7 +342,6 @@ fun TimelinePanel(
                                 )
                             }
                     ) {
-                        // Sticky Time Ruler + Markers
                         TimelineRuler(
                             totalDurationSec = totalDur,
                             scaleDpPerSec = effectiveScaleDpPerSec,
@@ -341,7 +352,6 @@ fun TimelinePanel(
                                 .height(26.dp)
                         )
 
-                        // Track Content Rows
                         Column(modifier = Modifier.verticalScroll(vScroll)) {
                             TimelineTrack.entries.forEach { track ->
                                 val ts = state.trackStates[track] ?: TrackState()
@@ -355,14 +365,14 @@ fun TimelinePanel(
                                         .fillMaxWidth()
                                         .height(trackHeight)
                                         .background(
-                                            if (ts.locked) palette.panel.copy(alpha = 0.35f)
+                                            if (ts.locked) palette.panel.copy(alpha = 0.4f)
                                             else Color.Transparent
                                         )
                                         .border(0.5.dp, palette.line)
                                         .pointerInput(effectiveScaleDpPerSec) {
                                             detectTapGestures { offset ->
                                                 val sec = (offset.x / density.density) / effectiveScaleDpPerSec
-                                                onSeek(max(0.0, sec))
+                                                latestOnSeek(max(0.0, sec))
                                             }
                                         }
                                 ) {
@@ -406,7 +416,7 @@ fun TimelinePanel(
                         }
                     }
 
-                    // Red Playhead Line + Top Triangle Cap
+                    // Playhead Needle + Cap
                     val playheadOffsetDp = (state.playheadSec * effectiveScaleDpPerSec).dp
                     Canvas(
                         modifier = Modifier
@@ -414,15 +424,15 @@ fun TimelinePanel(
                             .width(2.dp)
                             .fillMaxHeight()
                     ) {
-                        val red = Color(0xFFFF453A)
-                        drawLine(red, Offset(0f, 0f), Offset(0f, size.height), strokeWidth = 2.dp.toPx())
+                        val needle = Color(0xFFEF4444)
+                        drawLine(needle, Offset(0f, 0f), Offset(0f, size.height), strokeWidth = 1.75.dp.toPx())
                         val cap = Path().apply {
                             moveTo(-5.dp.toPx(), 0f)
                             lineTo(5.dp.toPx(), 0f)
                             lineTo(0f, 7.dp.toPx())
                             close()
                         }
-                        drawPath(cap, red)
+                        drawPath(cap, needle)
                     }
                 }
             }
@@ -439,11 +449,12 @@ private fun TrackMiniToggle(label: String, active: Boolean, onClick: () -> Unit)
             .size(width = 16.dp, height = 15.dp)
             .clip(RoundedCornerShape(4.dp))
             .background(if (active) palette.accent else palette.controlBg)
+            .border(0.5.dp, if (active) palette.accent else palette.line, RoundedCornerShape(4.dp))
             .clickable(onClick = onClick)
     ) {
         Text(
             text = label,
-            color = if (active) Color.White else palette.muted,
+            color = if (active) palette.accentContent else palette.muted,
             fontSize = 8.sp,
             fontWeight = FontWeight.Bold
         )
@@ -461,57 +472,76 @@ private fun TimelineRuler(
     val palette = LocalEditProPalette.current
     val density = LocalDensity.current
     val tickStep = niceTimelineStep(82.0 / max(0.1, scaleDpPerSec))
+    val latestOnSeek by rememberUpdatedState(onSeek)
+    val latestScale by rememberUpdatedState(scaleDpPerSec)
 
     Box(
         modifier = modifier
             .background(palette.rulerBg)
             .border(0.5.dp, palette.line)
-            .pointerInput(scaleDpPerSec) {
+            .pointerInput(Unit) {
                 detectTapGestures { offset ->
-                    val sec = (offset.x / density.density) / scaleDpPerSec
-                    onSeek(max(0.0, sec))
+                    val sec = (offset.x / density.density) / latestScale
+                    latestOnSeek(max(0.0, sec))
                 }
             }
-            .pointerInput(scaleDpPerSec) {
+            .pointerInput(Unit) {
                 detectDragGestures(
-                    // Snap to the press point straight away, then follow the pointer, so a scrub
-                    // responds on the first movement instead of lagging behind it.
                     onDragStart = { offset ->
-                        val sec = (offset.x / density.density) / scaleDpPerSec
-                        onSeek(max(0.0, sec))
+                        val sec = (offset.x / density.density) / latestScale
+                        latestOnSeek(max(0.0, sec))
                     },
                     onDrag = { change, _ ->
                         change.consume()
-                        val sec = (change.position.x / density.density) / scaleDpPerSec
-                        onSeek(max(0.0, sec))
+                        val sec = (change.position.x / density.density) / latestScale
+                        latestOnSeek(max(0.0, sec))
                     }
                 )
             }
     ) {
+        // Major and minor ruler ticks
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val minorStep = tickStep / 4.0
+            var t = 0.0
+            var idx = 0
+            while (t <= totalDurationSec + minorStep * 0.1) {
+                val x = (t * scaleDpPerSec).dp.toPx()
+                val isMajor = idx % 4 == 0
+                val tickH = if (isMajor) 8.dp.toPx() else 4.dp.toPx()
+                drawLine(
+                    color = palette.muted.copy(alpha = if (isMajor) 0.45f else 0.22f),
+                    start = Offset(x, size.height - tickH),
+                    end = Offset(x, size.height),
+                    strokeWidth = 1f
+                )
+                t += minorStep
+                idx++
+            }
+        }
+
         var t = 0.0
         while (t <= totalDurationSec + tickStep * 0.01) {
             val leftDp = (t * scaleDpPerSec).dp
             Text(
                 text = formatTimecode(t).take(5),
                 color = palette.muted,
-                fontSize = 9.5.sp,
+                fontSize = 9.sp,
                 fontFamily = FontFamily.Monospace,
-                modifier = Modifier
-                    .offset(x = leftDp, y = 5.dp)
+                modifier = Modifier.offset(x = leftDp + 3.dp, y = 3.dp)
             )
             t += tickStep
         }
 
-        // Orange Marker Pins
+        // Marker Pins
         for (m in markers) {
             val leftDp = (m.time * scaleDpPerSec).dp
             Text(
                 text = "▼",
-                color = Color(0xFFFF9F0A),
+                color = palette.orange,
                 fontSize = 9.sp,
                 modifier = Modifier
-                    .offset(x = leftDp, y = 0.dp)
-                    .clickable { onSeek(m.time) }
+                    .offset(x = leftDp - 4.dp, y = 0.dp)
+                    .clickable { latestOnSeek(m.time) }
             )
         }
     }
@@ -551,6 +581,12 @@ private fun TimelineClipBlock(
     val isMultiSelected = c.id in state.selectedClipIds && !isPrimarySelected
     var showContextMenu by remember { mutableStateOf(false) }
 
+    val latestResolved by rememberUpdatedState(resolved)
+    val latestScale by rememberUpdatedState(scaleDpPerSec)
+    val latestSelect by rememberUpdatedState(onSelect)
+    val latestSnap by rememberUpdatedState(onSnapHistory)
+    val latestMoveOrTrim by rememberUpdatedState(onMoveOrTrim)
+
     fun runClipMenuAction(action: ClipMenuAction) {
         when (action) {
             ClipMenuAction.SPLIT -> onSplit()
@@ -576,7 +612,7 @@ private fun TimelineClipBlock(
 
     val bgColor = when {
         asset?.kind == AssetKind.COLOR -> try {
-            Color(android.graphics.Color.parseColor(asset.colorHex ?: "#2678ff"))
+            Color(android.graphics.Color.parseColor(asset.colorHex ?: "#3B82F6"))
         } catch (_: Exception) {
             palette.clipVideo
         }
@@ -598,11 +634,11 @@ private fun TimelineClipBlock(
             .clip(RoundedCornerShape(6.dp))
             .background(bgColor)
             .border(
-                width = if (isPrimarySelected || isMultiSelected) 2.dp else 0.5.dp,
+                width = if (isPrimarySelected || isMultiSelected) 1.75.dp else 0.75.dp,
                 color = when {
                     isPrimarySelected -> Color.White
-                    isMultiSelected -> Color(0xFFFFD60A)
-                    else -> Color.White.copy(alpha = 0.28f)
+                    isMultiSelected -> Color(0xFFFACC15)
+                    else -> Color.White.copy(alpha = 0.22f)
                 },
                 shape = RoundedCornerShape(6.dp)
             )
@@ -613,39 +649,38 @@ private fun TimelineClipBlock(
                     showContextMenu = true
                 }
             )
-            // Right-click (mouse / trackpad secondary button) opens the same context menu as
-            // long-press. Long-press alone is useless with a mouse, and the menu was previously
-            // unreachable that way.
             .pointerInput(c.id) {
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent()
                         if (event.type == PointerEventType.Press && event.buttons.isSecondaryPressed) {
-                            onSelect(false)
+                            latestSelect(false)
                             showContextMenu = true
                             event.changes.forEach { it.consume() }
                         }
                     }
                 }
             }
-            .pointerInput(c.id, scaleDpPerSec) {
+            .pointerInput(c.id) {
                 var accumDxPx = 0f
+                var dragInitialStart = 0.0
                 detectDragGestures(
                     onDragStart = {
-                        onSelect(false)
-                        onSnapHistory()
+                        latestSelect(false)
+                        latestSnap()
                         accumDxPx = 0f
+                        dragInitialStart = latestResolved.start
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
                         accumDxPx += dragAmount.x
-                        val deltaSec = (accumDxPx / density.density) / scaleDpPerSec
-                        onMoveOrTrim(max(0.0, resolved.start + deltaSec), null, null)
+                        val deltaSec = (accumDxPx / density.density) / latestScale
+                        latestMoveOrTrim(max(0.0, dragInitialStart + deltaSec), null, null)
                     }
                 )
             }
     ) {
-        // Audio Waveform Canvas & Fade Shading
+        // Audio Waveform
         if (asset?.kind == AssetKind.AUDIO || c.track.isAudio) {
             val peaks = asset?.waveformPeaks ?: emptyList()
             Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp)) {
@@ -653,10 +688,10 @@ private fun TimelineClipBlock(
                 val count = max(1, peaks.size)
                 val barW = max(1f, (size.width / count) * 0.6f)
                 peaks.forEachIndexed { idx, peak ->
-                    val amp = max(2f, peak * mid * 0.9f)
+                    val amp = max(2f, peak * mid * 0.85f)
                     val x = idx * (size.width / count)
                     drawRect(
-                        color = Color(0xAA9DF5DC),
+                        color = Color(0x99A7F3D0),
                         topLeft = Offset(x, mid - amp),
                         size = Size(barW, amp * 2f)
                     )
@@ -664,14 +699,14 @@ private fun TimelineClipBlock(
             }
         }
 
-        // Entrance / Exit Transition Cues
+        // Transition Cues
         if (c.transition != "none") {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .fillMaxWidth()
-                    .height(4.dp)
-                    .background(Brush.horizontalGradient(listOf(Color(0xFFF7D774), Color(0xFFFF9F0A))))
+                    .height(3.dp)
+                    .background(Brush.horizontalGradient(listOf(Color(0xFFFDE68A), Color(0xFFF59E0B))))
             )
         }
         if (c.transitionOut != "none") {
@@ -679,8 +714,8 @@ private fun TimelineClipBlock(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .fillMaxWidth()
-                    .height(4.dp)
-                    .background(Brush.horizontalGradient(listOf(Color(0xFFFF9F0A), Color(0xFFF7D774))))
+                    .height(3.dp)
+                    .background(Brush.horizontalGradient(listOf(Color(0xFFF59E0B), Color(0xFFFDE68A))))
             )
         }
 
@@ -700,72 +735,110 @@ private fun TimelineClipBlock(
             )
             Text(
                 text = "${formatTimecode(resolved.duration)}${if (c.speed != 1.0) " · ${c.speed}×" else ""}",
-                color = Color(0xFFD2D9E7),
+                color = Color.White.copy(alpha = 0.72f),
                 fontSize = 8.5.sp,
+                fontFamily = FontFamily.Monospace,
                 maxLines = 1
             )
         }
 
-        // Keyframe Diamonds & Volume Automation Dots along bottom edge
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val dur = max(0.1, resolved.duration)
-            c.keyframes.forEach { kf ->
-                val x = ((kf.time / dur).coerceIn(0.02, 0.98) * size.width).toFloat()
-                drawCircle(Color(0xFFFFD60A), radius = 3.5.dp.toPx(), center = Offset(x, size.height - 5.dp.toPx()))
-            }
-            c.volumeKeyframes.forEach { vp ->
-                val x = ((vp.time / dur).coerceIn(0.02, 0.98) * size.width).toFloat()
-                drawCircle(Color(0xFF64D2FF), radius = 3.5.dp.toPx(), center = Offset(x, size.height - 5.dp.toPx()))
+        // Keyframe & Volume Dots
+        if (c.keyframes.isNotEmpty() || c.volumeKeyframes.isNotEmpty()) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val dur = max(0.1, resolved.duration)
+                c.keyframes.forEach { kf ->
+                    val x = ((kf.time / dur).coerceIn(0.02, 0.98) * size.width).toFloat()
+                    drawCircle(Color(0xFFFACC15), radius = 3.dp.toPx(), center = Offset(x, size.height - 5.dp.toPx()))
+                }
+                c.volumeKeyframes.forEach { vp ->
+                    val x = ((vp.time / dur).coerceIn(0.02, 0.98) * size.width).toFloat()
+                    drawCircle(Color(0xFF38BDF8), radius = 3.dp.toPx(), center = Offset(x, size.height - 5.dp.toPx()))
+                }
             }
         }
 
         // Left Trim Handle
         Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .width(12.dp)
+                .width(10.dp)
                 .fillMaxHeight()
-                .background(Color.White.copy(alpha = 0.22f))
-                .pointerInput(c.id, scaleDpPerSec) {
+                .background(Color.White.copy(alpha = if (isPrimarySelected) 0.28f else 0.14f))
+                .pointerInput(c.id) {
                     var accumPx = 0f
+                    var initialIn = 0.0
+                    var initialOut = 0.0
+                    var initialStart = 0.0
                     detectDragGestures(
-                        onDragStart = { onSnapHistory(); accumPx = 0f },
+                        onDragStart = {
+                            latestSnap()
+                            accumPx = 0f
+                            val snap = latestResolved
+                            initialIn = snap.clip.trimIn
+                            initialOut = snap.clip.trimOut
+                            initialStart = snap.start
+                        },
                         onDrag = { change, dragAmount ->
                             change.consume()
                             accumPx += dragAmount.x
-                            val deltaSec = (accumPx / density.density) / scaleDpPerSec
-                            val nextIn = (c.trimIn + deltaSec).coerceIn(0.0, max(0.0, c.trimOut - 0.1))
-                            val nextStart = max(0.0, resolved.start + (nextIn - c.trimIn))
-                            onMoveOrTrim(nextStart, nextIn, c.trimOut)
+                            val deltaSec = (accumPx / density.density) / latestScale
+                            val nextIn = (initialIn + deltaSec).coerceIn(0.0, max(0.0, initialOut - 0.1))
+                            val nextStart = max(0.0, initialStart + (nextIn - initialIn))
+                            latestMoveOrTrim(nextStart, nextIn, initialOut)
                         }
                     )
                 }
-        )
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(1.5.dp)
+                    .height(14.dp)
+                    .background(Color.White.copy(alpha = 0.7f), RoundedCornerShape(99.dp))
+            )
+        }
 
         // Right Trim Handle
         Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .width(12.dp)
+                .width(10.dp)
                 .fillMaxHeight()
-                .background(Color.White.copy(alpha = 0.22f))
-                .pointerInput(c.id, scaleDpPerSec) {
+                .background(Color.White.copy(alpha = if (isPrimarySelected) 0.28f else 0.14f))
+                .pointerInput(c.id) {
                     var accumPx = 0f
+                    var initialIn = 0.0
+                    var initialOut = 0.0
+                    var initialStart = 0.0
                     detectDragGestures(
-                        onDragStart = { onSnapHistory(); accumPx = 0f },
+                        onDragStart = {
+                            latestSnap()
+                            accumPx = 0f
+                            val snap = latestResolved
+                            initialIn = snap.clip.trimIn
+                            initialOut = snap.clip.trimOut
+                            initialStart = snap.start
+                        },
                         onDrag = { change, dragAmount ->
                             change.consume()
                             accumPx += dragAmount.x
-                            val deltaSec = (accumPx / density.density) / scaleDpPerSec
-                            val nextOut = max(c.trimIn + 0.1, c.trimOut + deltaSec)
-                            onMoveOrTrim(resolved.start, c.trimIn, nextOut)
+                            val deltaSec = (accumPx / density.density) / latestScale
+                            val nextOut = max(initialIn + 0.1, initialOut + deltaSec)
+                            latestMoveOrTrim(initialStart, initialIn, nextOut)
                         }
                     )
                 }
-        )
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(1.5.dp)
+                    .height(14.dp)
+                    .background(Color.White.copy(alpha = 0.7f), RoundedCornerShape(99.dp))
+            )
+        }
 
-        // Native Context Menu — built from the user's configured action list, styled compact
-        // with the shortcut hint right-aligned and separators between action groups.
+        // Clip Context Menu
         DropdownMenu(
             expanded = showContextMenu,
             onDismissRequest = { showContextMenu = false },
@@ -773,7 +846,7 @@ private fun TimelineClipBlock(
                 .widthIn(min = 232.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(palette.panel2)
-                .border(0.5.dp, palette.line, RoundedCornerShape(10.dp))
+                .border(0.75.dp, palette.line, RoundedCornerShape(10.dp))
         ) {
             val actions = state.clipMenuOrder.mapNotNull { ClipMenuAction.fromId(it) }
             var lastGroup: Int? = null
@@ -783,7 +856,7 @@ private fun TimelineClipBlock(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
-                            .height(1.dp)
+                            .height(0.75.dp)
                             .background(palette.line)
                     )
                 }
@@ -804,11 +877,6 @@ private fun TimelineClipBlock(
     }
 }
 
-/**
- * One row of the clip context menu: label on the left, shortcut hint right-aligned, destructive
- * actions tinted. Kept deliberately compact so the menu reads like a desktop menu rather than a
- * list of full-width buttons.
- */
 @Composable
 private fun ClipMenuItemRow(
     label: String,

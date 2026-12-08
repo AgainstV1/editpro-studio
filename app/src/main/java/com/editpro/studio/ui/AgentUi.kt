@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -29,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -44,13 +42,6 @@ import androidx.compose.ui.window.DialogProperties
 import com.editpro.studio.viewmodel.AgentMessage
 import com.editpro.studio.viewmodel.EditorUiState
 
-/**
- * The built-in editing assistant: a chat panel that drives the same tools the MCP server exposes,
- * but through a model the user chose and pays for with their own key.
- *
- * Settings live inline rather than in a separate screen, because the first thing anyone needs is to
- * paste a key — making that a hidden sub-dialog would be needless friction.
- */
 @Composable
 fun AgentChatDialog(
     state: EditorUiState,
@@ -72,8 +63,6 @@ fun AgentChatDialog(
         if (scrollState.maxValue > 0) scrollState.animateScrollTo(scrollState.maxValue)
     }
 
-    // decorFitsSystemWindows = false lets imePadding() actually see the keyboard inside this
-    // window; without it the dialog is drawn behind the keyboard and the key field disappears.
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(decorFitsSystemWindows = false)
@@ -87,20 +76,20 @@ fun AgentChatDialog(
                 .heightIn(max = minOf(540.dp, rememberDialogMaxHeight()))
                 .clip(RoundedCornerShape(16.dp))
                 .background(palette.panel)
-                .border(0.5.dp, palette.line, RoundedCornerShape(16.dp))
+                .border(0.75.dp, palette.line, RoundedCornerShape(16.dp))
                 .padding(16.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "Editing assistant",
+                        "Assistant",
                         color = palette.text,
-                        fontSize = 15.sp,
+                        fontSize = 15.5.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        if (state.agentHasKey) "${state.agentModel}  ·  ${state.agentBaseUrl}"
-                        else "Bring your own API key to start",
+                        if (state.agentHasKey) "${state.agentModel} · ${state.agentBaseUrl}"
+                        else "Configure an API key to connect",
                         color = palette.muted,
                         fontSize = 10.sp,
                         maxLines = 1,
@@ -134,10 +123,9 @@ fun AgentChatDialog(
                 ) {
                     if (state.agentMessages.isEmpty()) {
                         Text(
-                            "Ask for an edit. For example: \"put the first clip on the timeline and " +
-                                "fade the audio out over the last second\".",
+                            "Describe an edit to apply to the timeline.",
                             color = palette.muted,
-                            fontSize = 11.5.sp
+                            fontSize = 12.sp
                         )
                     }
                     state.agentMessages.forEach { message -> AgentBubble(message) }
@@ -157,13 +145,13 @@ fun AgentChatDialog(
                             .weight(1f)
                             .clip(RoundedCornerShape(9.dp))
                             .background(palette.controlBg)
-                            .border(0.5.dp, palette.line, RoundedCornerShape(9.dp))
+                            .border(0.75.dp, palette.line, RoundedCornerShape(9.dp))
                             .padding(horizontal = 10.dp, vertical = 10.dp)
                     ) {
                         if (draft.isEmpty()) {
                             Text(
-                                "Describe the edit...",
-                                color = palette.muted.copy(alpha = 0.6f),
+                                "Describe an edit…",
+                                color = palette.muted.copy(alpha = 0.65f),
                                 fontSize = 12.sp
                             )
                         }
@@ -220,30 +208,25 @@ private fun AgentSettings(
             .heightIn(max = 460.dp)
             .verticalScroll(rememberScrollState())
     ) {
-        Text(
-            "Any OpenAI-compatible endpoint works. You pay the provider directly; this app never " +
-                "ships or proxies a key.",
-            color = palette.muted,
-            fontSize = 10.5.sp
-        )
-
-        Text("QUICK PRESETS", color = palette.muted, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+        Text("PROVIDERS", color = palette.muted, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp)
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             AgentPresets.forEach { option ->
+                val active = preset == option.label
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(if (preset == option.label) palette.controlBg else palette.panel2)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (active) palette.accentSoft else palette.panel2)
+                        .border(0.75.dp, if (active) palette.accent else palette.line, RoundedCornerShape(8.dp))
                         .clickable {
                             preset = option.label
                             baseUrl = option.baseUrl
                             model = option.model
                         }
-                        .padding(horizontal = 9.dp, vertical = 7.dp)
+                        .padding(horizontal = 10.dp, vertical = 7.dp)
                 ) {
-                    Text(option.label, color = palette.text, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
+                    Text(option.label, color = palette.text, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                     Text(option.note, color = palette.muted, fontSize = 9.5.sp)
                 }
             }
@@ -252,17 +235,16 @@ private fun AgentSettings(
         AgentField("Base URL", baseUrl, "https://api.openai.com/v1") { baseUrl = it }
         AgentField("Model", model, "gpt-4o-mini") { model = it }
         AgentField(
-            label = "API key" + if (state.agentHasKey) " (one is saved)" else "",
+            label = if (state.agentHasKey) "API Key (Saved)" else "API Key",
             value = key,
-            placeholder = if (state.agentHasKey) "••••••••  saved" else "sk-...",
+            placeholder = if (state.agentHasKey) "••••••••" else "sk-…",
             secret = true
         ) { key = it }
 
         Text(
-            "Stored encrypted with a key held in the Android Keystore. It is only ever sent to the " +
-                "base URL above.",
+            "Stored locally in Android Keystore.",
             color = palette.muted,
-            fontSize = 9.5.sp
+            fontSize = 10.sp
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -290,7 +272,7 @@ private fun AgentBubble(message: AgentMessage) {
         ) {
             Text(
                 message.text,
-                color = Color.White,
+                color = palette.accentContent,
                 fontSize = 11.5.sp,
                 modifier = Modifier
                     .widthIn(max = 320.dp)
@@ -308,6 +290,7 @@ private fun AgentBubble(message: AgentMessage) {
                 .widthIn(max = 380.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(palette.panel2)
+                .border(0.75.dp, palette.line, RoundedCornerShape(10.dp))
                 .padding(horizontal = 10.dp, vertical = 7.dp)
         )
 
@@ -345,17 +328,17 @@ private fun AgentField(
 ) {
     val palette = LocalEditProPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label.uppercase(), color = palette.muted, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+        Text(label.uppercase(), color = palette.muted, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
                 .background(palette.controlBg)
-                .border(0.5.dp, palette.line, RoundedCornerShape(8.dp))
+                .border(0.75.dp, palette.line, RoundedCornerShape(8.dp))
                 .padding(horizontal = 10.dp, vertical = 9.dp)
         ) {
             if (value.isEmpty()) {
-                Text(placeholder, color = palette.muted.copy(alpha = 0.6f), fontSize = 11.5.sp)
+                Text(placeholder, color = palette.muted.copy(alpha = 0.65f), fontSize = 11.5.sp)
             }
             BasicTextField(
                 value = value,
@@ -386,9 +369,18 @@ private fun AgentButton(
             .background(
                 when {
                     primary -> palette.accent
-                    destructive -> palette.red.copy(alpha = 0.18f)
+                    destructive -> palette.red.copy(alpha = 0.14f)
                     else -> palette.controlBg
                 }
+            )
+            .border(
+                0.75.dp,
+                when {
+                    primary -> palette.accent
+                    destructive -> palette.red.copy(alpha = 0.4f)
+                    else -> palette.line
+                },
+                RoundedCornerShape(8.dp)
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -396,7 +388,7 @@ private fun AgentButton(
         Text(
             label,
             color = when {
-                primary -> Color.White
+                primary -> palette.accentContent
                 destructive -> palette.red
                 else -> palette.text
             },
@@ -425,7 +417,7 @@ private data class AgentPreset(val label: String, val note: String, val baseUrl:
 private val AgentPresets = listOf(
     AgentPreset("OpenAI", "api.openai.com", "https://api.openai.com/v1", "gpt-4o-mini"),
     AgentPreset("Google Gemini", "OpenAI-compatible", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash"),
-    AgentPreset("OpenRouter", "many free models", "https://openrouter.ai/api/v1", "google/gemini-2.0-flash-exp:free"),
-    AgentPreset("Groq", "fast, free tier", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
-    AgentPreset("Local (Ollama)", "on this device", "http://127.0.0.1:11434/v1", "llama3.1")
+    AgentPreset("OpenRouter", "Multi-provider", "https://openrouter.ai/api/v1", "google/gemini-2.0-flash-exp:free"),
+    AgentPreset("Groq", "Fast inference", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
+    AgentPreset("Local (Ollama)", "127.0.0.1", "http://127.0.0.1:11434/v1", "llama3.1")
 )

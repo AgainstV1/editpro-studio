@@ -245,10 +245,24 @@ object MediaEngine {
     /**
      * Extracts 240 normalized waveform amplitude peaks [0.0..1.0], matching `drawWaveform(canvas, a)` in EditPro.
      */
+    private fun isRiffWave(file: File): Boolean {
+        if (!file.exists() || file.length() <= 44L || file.length() > 32L * 1024L * 1024L) return false
+        return try {
+            file.inputStream().use { ins ->
+                val hdr = ByteArray(12)
+                ins.read(hdr) == 12 &&
+                    String(hdr, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+                    String(hdr, 8, 4, Charsets.US_ASCII) == "WAVE"
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun extractAudioWaveformPeaks(audioFile: File, count: Int = 240): List<Float> {
         try {
-            val bytes = audioFile.readBytes()
-            if (bytes.size > 44 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF") {
+            if (isRiffWave(audioFile)) {
+                val bytes = audioFile.readBytes()
                 val sampleCount = (bytes.size - 44) / 2
                 if (sampleCount > 0) {
                     val step = max(1, sampleCount / count)
@@ -292,10 +306,10 @@ object MediaEngine {
         val path = asset?.localPath
         if (path != null) {
             val file = File(path)
-            if (file.exists() && file.length() > 44) {
+            if (isRiffWave(file)) {
                 try {
                     val bytes = file.readBytes()
-                    if (String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF") {
+                    if (bytes.size > 44) {
                         val sr = ByteBuffer.wrap(bytes, 24, 4).order(ByteOrder.LITTLE_ENDIAN).int.coerceAtLeast(8000)
                         val totalSamples = (bytes.size - 44) / 2
                         val buf = ByteBuffer.wrap(bytes, 44, bytes.size - 44).order(ByteOrder.LITTLE_ENDIAN)
@@ -453,6 +467,34 @@ object MediaEngine {
             )
         )
         combined.postConcat(bcMatrix)
+
+        // 2b. Hue rotation (luminance-preserving 3D RGB rotation)
+        if (abs(f.hue) > 0.01) {
+            val rad = Math.toRadians(f.hue)
+            val cosA = cos(rad).toFloat()
+            val sinA = sin(rad).toFloat()
+            val lumR = 0.213f
+            val lumG = 0.715f
+            val lumB = 0.072f
+            val hueMat = ColorMatrix(
+                floatArrayOf(
+                    lumR + cosA * (1f - lumR) + sinA * (-lumR),
+                    lumG + cosA * (-lumG) + sinA * (-lumG),
+                    lumB + cosA * (-lumB) + sinA * (1f - lumB),
+                    0f, 0f,
+                    lumR + cosA * (-lumR) + sinA * 0.143f,
+                    lumG + cosA * (1f - lumG) + sinA * 0.140f,
+                    lumB + cosA * (-lumB) + sinA * (-0.283f),
+                    0f, 0f,
+                    lumR + cosA * (-lumR) + sinA * (-(1f - lumR)),
+                    lumG + cosA * (-lumG) + sinA * lumG,
+                    lumB + cosA * (1f - lumB) + sinA * lumB,
+                    0f, 0f,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+            combined.postConcat(hueMat)
+        }
 
         // 3. Sepia blend
         if (f.sepia > 0.0) {

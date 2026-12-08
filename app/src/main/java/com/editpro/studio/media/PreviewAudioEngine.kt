@@ -7,40 +7,32 @@ import com.editpro.studio.model.TimelineClip
 import com.editpro.studio.model.TimelineEngine
 import com.editpro.studio.model.TimelineTrack
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * Plays the timeline's audio clips during preview, roughly in sync with the playhead.
- *
- * Preview only. Each audio clip gets its own `MediaPlayer`, started at the correct source
- * offset (honouring trim and the current playhead), with per-clip volume, fades and volume
- * automation applied as playback advances. Mute/solo is resolved by the caller.
- *
- * Every operation is defensive: a codec that refuses a file, a missing media file or a player
- * that dies mid-clip degrades to silence rather than interrupting editing.
- *
- * The exported MP4's audio is a completely separate pipeline (see NativeVideoExporter).
+ * Plays timeline audio clips in sync with the preview playhead, applying per-clip volume,
+ * fades, and automation envelopes.
  */
 class PreviewAudioEngine {
 
-    private val active = mutableListOf<Pair<MediaPlayer, TimelineClip>>()
+    private val active = CopyOnWriteArrayList<Pair<MediaPlayer, TimelineClip>>()
     private var scheduler: Job? = null
 
     fun stop() {
         scheduler?.cancel()
         scheduler = null
-        active.forEach { (p, _) -> release(p) }
+        val snapshot = active.toList()
         active.clear()
+        snapshot.forEach { (player, _) -> release(player) }
     }
 
-    /**
-     * Starts every audible clip that is still ahead of (or under) [fromSec].
-     *
-     * @param audibleTracks audio tracks that should be heard — mute/solo already resolved.
-     */
     fun start(
         scope: CoroutineScope,
         clips: List<ResolvedClip>,
@@ -49,54 +41,74 @@ class PreviewAudioEngine {
         fromSec: Double
     ) {
         stop()
-        scheduler = scope.launch {
-            for (rc in clips) {
-                val clip = rc.clip
-                if (!clip.track.isAudio || clip.track !in audibleTracks) continue
-                if (rc.end <= fromSec) continue
+        val eligible = clips.filter { rc ->
+            val clip = rc.clip
+            clip.track.isAudio &&
+                clip.track in audibleTracks &&
+                rc.end > fromSec &&
+                clip.assetId?.let { assets[it]?.localPath }?.let { File(it).exists() } == true
+        }
+        if (eligible.isEmpty()) return
 
-                val asset = clip.assetId?.let { assets[it] } ?: continue
-                val path = asset.localPath ?: continue
-                if (!File(path).exists()) continue
+        val parentJob = SupervisorJob(scope.coroutineContext[Job])
+        scheduler = parentJob
+        val playbackScope = CoroutineScope(scope.coroutineContext + parentJob)
 
-                // Clips that begin later wait for their cue.
+        for (rc in eligible) {
+            val clip = rc.clip
+            val path = clip.assetId?.let { assets[it]?.localPath } ?: continue
+            playbackScope.launch {
                 val delayMs = ((rc.start - fromSec) * 1000.0).toLong()
                 if (delayMs > 0L) delay(delayMs)
 
                 val offsetSec = clip.trimIn + (fromSec - rc.start).coerceAtLeast(0.0)
-                val player = MediaPlayer()
+                val player = withContext(Dispatchers.IO) {
+                    val p = MediaPlayer()
+                    try {
+                        p.setDataSource(path)
+                        p.prepare()
+                        p.seekTo((offsetSec * 1000.0).toLong().toInt().coerceAtLeast(0))
+                        val gain = gainFor(clip, (fromSec - rc.start).coerceAtLeast(0.0), rc.duration)
+                        p.setVolume(gain, gain)
+                        p
+                    } catch (_: Exception) {
+                        release(p)
+                        null
+                    }
+                } ?: return@launch
+
+                if (!parentJob.isActive) {
+                    release(player)
+                    return@launch
+                }
+
                 try {
-                    player.setDataSource(path)
-                    player.prepare()
-                    player.seekTo((offsetSec * 1000.0).toLong().toInt().coerceAtLeast(0))
-                    val gain = gainFor(clip, (fromSec - rc.start).coerceAtLeast(0.0), rc.duration)
-                    player.setVolume(gain, gain)
                     player.start()
                     active.add(player to clip)
-                } catch (e: Exception) {
+                } catch (_: Exception) {
                     release(player)
                 }
             }
         }
     }
 
-    /**
-     * Called from the playback ticker: keeps fades/automation audible and reaps finished players.
-     * Cheap enough to run a few times a second.
-     */
     fun updateVolumes(clips: List<ResolvedClip>, playheadSec: Double) {
-        val iterator = active.iterator()
-        while (iterator.hasNext()) {
-            val (player, clip) = iterator.next()
-            val rc = clips.firstOrNull { it.clip.id == clip.id }
+        val byId = clips.associateBy { it.clip.id }
+        val toRemove = mutableListOf<Pair<MediaPlayer, TimelineClip>>()
+        for (entry in active) {
+            val (player, clip) = entry
+            val rc = byId[clip.id]
             if (rc == null || playheadSec > rc.end) {
                 release(player)
-                iterator.remove()
+                toRemove.add(entry)
                 continue
             }
             if (playheadSec < rc.start) continue
-            val gain = gainFor(clip, playheadSec - rc.start, rc.duration)
+            val gain = gainFor(rc.clip, playheadSec - rc.start, rc.duration)
             runCatching { player.setVolume(gain, gain) }
+        }
+        if (toRemove.isNotEmpty()) {
+            active.removeAll(toRemove.toSet())
         }
     }
 
