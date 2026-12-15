@@ -1443,14 +1443,22 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
         playbackJob?.cancel()
         playbackJob = viewModelScope.launch {
             var tick = 0
+            // What this loop last wrote. Anything else changing the playhead is an external
+            // move (undo/redo, clip navigation) and must re-anchor, or the next tick would
+            // silently overwrite it.
+            var lastWritten = playbackStartSec
             while (isActive && _uiState.value.isPlaying) {
                 delay(16L) // ~60fps frame ticker
+                val cur = _uiState.value
+                if (abs(cur.playheadSec - lastWritten) > 0.05) {
+                    playbackStartSec = cur.playheadSec
+                    playbackStartedAtNanos = System.nanoTime()
+                }
                 // Derive position from a monotonic clock instead of accumulating timer
                 // delays. This keeps the playhead aligned with real elapsed time even when
                 // a frame is late or the system wall clock changes.
                 val elapsedSec = (System.nanoTime() - playbackStartedAtNanos) / 1_000_000_000.0
                 val nextTime = playbackStartSec + elapsedSec
-                val cur = _uiState.value
                 tick++
                 // Refresh fades/automation a few times a second rather than every frame.
                 if (tick % 6 == 0) previewAudio.updateVolumes(cur.resolvedClips, nextTime)
@@ -1459,6 +1467,7 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
                     break
                 } else {
                     _uiState.update { it.copy(playheadSec = nextTime) }
+                    lastWritten = nextTime
                 }
             }
             previewAudio.stop()
