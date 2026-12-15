@@ -234,6 +234,8 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
     private val history = ArrayDeque<EditorSnapshot>()
     private val future = ArrayDeque<EditorSnapshot>()
     private var playbackJob: Job? = null
+    private var playbackStartedAtNanos = 0L
+    private var playbackStartSec = 0.0
     private var autosaveJob: Job? = null
     private var exportJob: Job? = null
     private var toastJob: Job? = null
@@ -1396,6 +1398,8 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(playheadSec = clamped) }
         // While playing, re-cue the audio so it follows the new position.
         if (s.isPlaying) {
+            playbackStartSec = clamped
+            playbackStartedAtNanos = System.nanoTime()
             previewAudio.start(
                 scope = viewModelScope,
                 clips = s.resolvedClips,
@@ -1424,6 +1428,8 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
             _uiState.update { it.copy(playheadSec = 0.0) }
         }
         _uiState.update { it.copy(isPlaying = true) }
+        playbackStartSec = _uiState.value.playheadSec
+        playbackStartedAtNanos = System.nanoTime()
 
         // Cue the audio for everything from the playhead onward.
         previewAudio.start(
@@ -1436,23 +1442,32 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
 
         playbackJob?.cancel()
         playbackJob = viewModelScope.launch {
-            var lastMs = System.currentTimeMillis()
             var tick = 0
+            // What this loop last wrote. Anything else changing the playhead is an external
+            // move (undo/redo, clip navigation) and must re-anchor, or the next tick would
+            // silently overwrite it.
+            var lastWritten = playbackStartSec
             while (isActive && _uiState.value.isPlaying) {
                 delay(16L) // ~60fps frame ticker
-                val now = System.currentTimeMillis()
-                val dt = ((now - lastMs) / 1000.0).coerceIn(0.0, 0.1)
-                lastMs = now
                 val cur = _uiState.value
+                if (abs(cur.playheadSec - lastWritten) > 0.05) {
+                    playbackStartSec = cur.playheadSec
+                    playbackStartedAtNanos = System.nanoTime()
+                }
+                // Derive position from a monotonic clock instead of accumulating timer
+                // delays. This keeps the playhead aligned with real elapsed time even when
+                // a frame is late or the system wall clock changes.
+                val elapsedSec = (System.nanoTime() - playbackStartedAtNanos) / 1_000_000_000.0
+                val nextTime = playbackStartSec + elapsedSec
                 tick++
                 // Refresh fades/automation a few times a second rather than every frame.
-                if (tick % 6 == 0) previewAudio.updateVolumes(cur.resolvedClips, cur.playheadSec)
-                val nextTime = cur.playheadSec + dt
+                if (tick % 6 == 0) previewAudio.updateVolumes(cur.resolvedClips, nextTime)
                 if (nextTime >= cur.durationSec) {
                     _uiState.update { it.copy(playheadSec = cur.durationSec, isPlaying = false) }
                     break
                 } else {
                     _uiState.update { it.copy(playheadSec = nextTime) }
+                    lastWritten = nextTime
                 }
             }
             previewAudio.stop()
