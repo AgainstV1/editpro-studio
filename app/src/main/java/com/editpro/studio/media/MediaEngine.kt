@@ -112,14 +112,21 @@ object MediaEngine {
         val mediaDir = File(context.filesDir, "media").apply { mkdirs() }
         val ext = name.substringAfterLast('.', if (kind == AssetKind.AUDIO) "wav" else if (kind == AssetKind.IMAGE) "png" else "mp4")
         val localFile = File(mediaDir, "$id.$ext")
-        try {
-            resolver.openInputStream(uri)?.use { input ->
+        val copied = try {
+            val stream = resolver.openInputStream(uri) ?: return@withContext null
+            stream.use { input ->
                 FileOutputStream(localFile).use { output ->
                     input.copyTo(output)
                 }
             }
             if (size <= 0L) size = localFile.length()
+            localFile.exists() && localFile.length() > 0L
         } catch (_: Exception) {
+            false
+        }
+        if (!copied) {
+            runCatching { localFile.delete() }
+            return@withContext null
         }
 
         var durationSec = 5.0

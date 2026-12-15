@@ -91,7 +91,9 @@ data class TimelineDropGeometry(
     val contentStartX: Float,
     val tracksTopY: Float,
     val rowHeightPx: Float,
-    val pxPerSecond: Float
+    val pxPerSecond: Float,
+    val trackHeightsPx: List<Float> = emptyList(),
+    val vScrollPx: Float = 0f
 )
 
 @Composable
@@ -216,8 +218,20 @@ fun TimelinePanel(
 
             val contentWidthDp = maxOf(viewportWidthDp - trackHeaderWidthDp, (totalDur * effectiveScaleDpPerSec).dp)
             val hScroll = rememberScrollState()
-            val vScroll = rememberScrollState()
+            val headerVScroll = rememberScrollState()
+            val lanesVScroll = rememberScrollState()
             val rowHeightDp = if (state.timelineCompact) 42.dp else 54.dp
+
+            LaunchedEffect(lanesVScroll.value) {
+                if (headerVScroll.value != lanesVScroll.value) {
+                    headerVScroll.scrollTo(lanesVScroll.value)
+                }
+            }
+            LaunchedEffect(headerVScroll.value) {
+                if (lanesVScroll.value != headerVScroll.value) {
+                    lanesVScroll.scrollTo(headerVScroll.value)
+                }
+            }
 
             // Auto-follow playhead when enabled
             val playheadPx = with(density) { (state.playheadSec * effectiveScaleDpPerSec).dp.toPx() }
@@ -259,7 +273,7 @@ fun TimelinePanel(
                         )
                     }
 
-                    Column(modifier = Modifier.verticalScroll(vScroll)) {
+                    Column(modifier = Modifier.verticalScroll(headerVScroll)) {
                         TimelineTrack.entries.forEach { track ->
                             val ts = state.trackStates[track] ?: TrackState()
                             val trackHeight = if (state.workspaceMode == WorkspaceMode.MUSIC && track.isAudio && !state.timelineCompact) {
@@ -327,6 +341,12 @@ fun TimelinePanel(
                         )
                 ) {
                     val localDensity = LocalDensity.current
+                    val trackHeightsPx = TimelineTrack.entries.map { track ->
+                        val hDp = if (state.workspaceMode == WorkspaceMode.MUSIC && track.isAudio && !state.timelineCompact) {
+                            66.dp
+                        } else rowHeightDp
+                        with(localDensity) { hDp.toPx() }
+                    }
                     Column(
                         modifier = Modifier
                             .width(contentWidthDp)
@@ -337,7 +357,9 @@ fun TimelinePanel(
                                         contentStartX = origin.x,
                                         tracksTopY = origin.y + with(localDensity) { 26.dp.toPx() },
                                         rowHeightPx = with(localDensity) { rowHeightDp.toPx() },
-                                        pxPerSecond = (effectiveScaleDpPerSec * localDensity.density).toFloat()
+                                        pxPerSecond = (effectiveScaleDpPerSec * localDensity.density).toFloat(),
+                                        trackHeightsPx = trackHeightsPx,
+                                        vScrollPx = lanesVScroll.value.toFloat()
                                     )
                                 )
                             }
@@ -352,7 +374,7 @@ fun TimelinePanel(
                                 .height(26.dp)
                         )
 
-                        Column(modifier = Modifier.verticalScroll(vScroll)) {
+                        Column(modifier = Modifier.verticalScroll(lanesVScroll)) {
                             TimelineTrack.entries.forEach { track ->
                                 val ts = state.trackStates[track] ?: TrackState()
                                 val trackHeight = if (state.workspaceMode == WorkspaceMode.MUSIC && track.isAudio && !state.timelineCompact) {
@@ -770,6 +792,7 @@ private fun TimelineClipBlock(
                     var initialIn = 0.0
                     var initialOut = 0.0
                     var initialStart = 0.0
+                    var clipSpeed = 1.0
                     detectDragGestures(
                         onDragStart = {
                             latestSnap()
@@ -778,13 +801,15 @@ private fun TimelineClipBlock(
                             initialIn = snap.clip.trimIn
                             initialOut = snap.clip.trimOut
                             initialStart = snap.start
+                            clipSpeed = snap.clip.speed.coerceIn(0.25, 4.0)
                         },
                         onDrag = { change, dragAmount ->
                             change.consume()
                             accumPx += dragAmount.x
-                            val deltaSec = (accumPx / density.density) / latestScale
-                            val nextIn = (initialIn + deltaSec).coerceIn(0.0, max(0.0, initialOut - 0.1))
-                            val nextStart = max(0.0, initialStart + (nextIn - initialIn))
+                            val deltaTimelineSec = (accumPx / density.density) / latestScale
+                            val deltaSourceSec = deltaTimelineSec * clipSpeed
+                            val nextIn = (initialIn + deltaSourceSec).coerceIn(0.0, max(0.0, initialOut - 0.1 * clipSpeed))
+                            val nextStart = max(0.0, initialStart + (nextIn - initialIn) / clipSpeed)
                             latestMoveOrTrim(nextStart, nextIn, initialOut)
                         }
                     )
@@ -810,7 +835,7 @@ private fun TimelineClipBlock(
                     var accumPx = 0f
                     var initialIn = 0.0
                     var initialOut = 0.0
-                    var initialStart = 0.0
+                    var clipSpeed = 1.0
                     detectDragGestures(
                         onDragStart = {
                             latestSnap()
@@ -818,14 +843,14 @@ private fun TimelineClipBlock(
                             val snap = latestResolved
                             initialIn = snap.clip.trimIn
                             initialOut = snap.clip.trimOut
-                            initialStart = snap.start
+                            clipSpeed = snap.clip.speed.coerceIn(0.25, 4.0)
                         },
                         onDrag = { change, dragAmount ->
                             change.consume()
                             accumPx += dragAmount.x
-                            val deltaSec = (accumPx / density.density) / latestScale
-                            val nextOut = max(initialIn + 0.1, initialOut + deltaSec)
-                            latestMoveOrTrim(initialStart, initialIn, nextOut)
+                            val deltaTimelineSec = (accumPx / density.density) / latestScale
+                            val nextOut = max(initialIn + 0.1 * clipSpeed, initialOut + deltaTimelineSec * clipSpeed)
+                            latestMoveOrTrim(null, initialIn, nextOut)
                         }
                     )
                 }

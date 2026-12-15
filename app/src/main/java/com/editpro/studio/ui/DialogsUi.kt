@@ -166,11 +166,26 @@ fun ExportVideoDialog(
                         modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(99.dp))
                     )
                     Text(state.exportStatusText, color = palette.muted, fontSize = 11.sp, maxLines = 2)
+                } else if (state.exportStatusText.isNotBlank() && state.exportStatusText != "Ready to export") {
+                    val isError = state.exportStatusText.startsWith("Export failed", ignoreCase = true) ||
+                        state.exportStatusText.contains("cancelled", ignoreCase = true)
+                    Text(
+                        text = state.exportStatusText,
+                        color = if (isError) palette.red else palette.muted,
+                        fontSize = 11.sp,
+                        maxLines = 3
+                    )
                 }
             }
 
             if (justFinished && exportedPath != null && exportedInfo != null) {
-                Text("Saved to Photos", color = palette.green, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                val galleryAdded = state.exportStatusText.contains("Added to Photos", ignoreCase = true)
+                Text(
+                    text = if (galleryAdded) "Saved to Photos" else "Export complete",
+                    color = palette.green,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
                 Text(
                     text = "${exportedInfo.first} · ${formatFileSize(exportedInfo.second)}",
                     color = palette.muted,
@@ -178,8 +193,19 @@ fun ExportVideoDialog(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (!galleryAdded && state.exportStatusText.isNotBlank()) {
+                    Text(
+                        text = state.exportStatusText,
+                        color = palette.muted,
+                        fontSize = 10.5.sp,
+                        maxLines = 2
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     InspectorActionButton("Close", modifier = Modifier.weight(1f), onClick = onDismiss)
+                    InspectorActionButton("Open", modifier = Modifier.weight(1f)) {
+                        onOpenExport(exportedPath)
+                    }
                     InspectorActionButton("Share", isPrimary = true, modifier = Modifier.weight(1f)) {
                         onShareExport(exportedPath)
                     }
@@ -753,8 +779,11 @@ fun ShortcutsDialog(onDismiss: () -> Unit) {
         "Duplicate clip" to "Ctrl+D",
         "Add marker" to "Ctrl+M",
         "Add text clip" to "T",
+        "Add video / audio / image" to "V / A / I",
+        "Jump to start / end" to "Home / End",
         "Step 0.1s" to "Left / Right",
         "Toggle grade split" to "Backslash",
+        "Auto-fit / compact / snap / follow" to "Ctrl+Alt+F / C / S / G",
         "New project" to "Ctrl+N",
         "Open project" to "Ctrl+O",
         "Save project" to "Ctrl+S",

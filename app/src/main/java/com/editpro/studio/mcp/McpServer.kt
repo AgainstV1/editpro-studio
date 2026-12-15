@@ -110,6 +110,17 @@ class McpServer(
             val path = target.substringBefore('?')
             val query = target.substringAfter('?', "")
 
+            if (path == "/health" && method == "GET") {
+                writeJson(
+                    output, 200,
+                    JSONObject()
+                        .put("status", "ok")
+                        .put("server", "editpro-studio")
+                        .put("tools", tools.count())
+                )
+                return
+            }
+
             if (!isAuthorised(headers, query)) {
                 val origin = headers["x-forwarded-for"]?.substringBefore(',')?.trim()
                     ?: client.inetAddress.hostAddress
@@ -119,14 +130,6 @@ class McpServer(
             }
 
             when {
-                path == "/health" && method == "GET" -> writeJson(
-                    output, 200,
-                    JSONObject()
-                        .put("status", "ok")
-                        .put("server", "editpro-studio")
-                        .put("tools", tools.count())
-                )
-
                 path == "/mcp" && method == "POST" -> {
                     val length = headers["content-length"]?.toIntOrNull() ?: 0
                     if (length <= 0 || length > 4 * 1024 * 1024) {
@@ -161,7 +164,8 @@ class McpServer(
 
     @Volatile
     private var lockedUntilMs = 0L
-    private val recentFailures = java.util.concurrent.atomic.AtomicInteger(0)
+    private var recentFailures = 0
+    private val authLock = Any()
 
     /**
      * Token check with a brute-force brake. Once the endpoint is reachable through a tunnel the
@@ -171,7 +175,9 @@ class McpServer(
     private fun isAuthorised(headers: Map<String, String>, query: String): Boolean {
         if (token.isEmpty()) return true
         val now = System.currentTimeMillis()
-        if (now < lockedUntilMs) return false
+        synchronized(authLock) {
+            if (now < lockedUntilMs) return false
+        }
 
         val bearer = headers["authorization"]
             ?.removePrefix("Bearer ")
@@ -185,14 +191,17 @@ class McpServer(
             (fromQuery != null && constantTimeEquals(fromQuery, token))
 
         if (ok) {
-            recentFailures.set(0)
+            synchronized(authLock) { recentFailures = 0 }
             return true
         }
 
-        if (recentFailures.incrementAndGet() >= 5) {
-            recentFailures.set(0)
-            lockedUntilMs = now + 30_000L
-            onLog("5 bad tokens - pausing authentication for 30s")
+        synchronized(authLock) {
+            recentFailures++
+            if (recentFailures >= 5) {
+                recentFailures = 0
+                lockedUntilMs = now + 30_000L
+                onLog("5 bad tokens - pausing authentication for 30s")
+            }
         }
         // Slow the caller down a little without blocking the pool.
         runCatching { Thread.sleep(150) }
@@ -200,9 +209,13 @@ class McpServer(
     }
 
     private fun constantTimeEquals(a: String, b: String): Boolean {
-        if (a.length != b.length) return false
-        var diff = 0
-        for (i in a.indices) diff = diff or (a[i].code xor b[i].code)
+        val maxLen = maxOf(a.length, b.length)
+        var diff = a.length xor b.length
+        for (i in 0 until maxLen) {
+            val ca = if (i < a.length) a[i].code else 0
+            val cb = if (i < b.length) b[i].code else 0
+            diff = diff or (ca xor cb)
+        }
         return diff == 0
     }
 

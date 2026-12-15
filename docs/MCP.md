@@ -7,22 +7,20 @@ make real edits instead of guessing at them.
 It is **editing-only**: there is no export trigger and no timeline-wide clear, so an agent cannot
 destroy a project or start a long render.
 
-## Always on
+## Opt-in server
 
-Agent access is **on by default** and stays on across launches, so you never have to flip a
-switch before asking an agent to do something. A foreground service keeps the socket reachable
-while you are in another app — which is the whole point, since the agent runs on the same tablet.
-
-Turn it off from **Tools → Agent access (MCP) → Stop** if you want it to stop listening. The
-choice is remembered.
+Agent access is **off by default** (see [ASSISTANT.md](ASSISTANT.md) for the outbound built-in
+assistant). Turn it on from **Tools → MCP Server → Start**; a foreground service keeps the socket
+reachable while you are in another app — which is the whole point, since the agent runs on the
+same tablet. The choice is remembered across launches until you press **Stop**.
 
 The panel shows:
 
 - the **endpoint** — `http://127.0.0.1:8765/mcp`
-- the **pairing token** — eight characters, generated once and stored on the device
+- the **pairing token** — 24 characters, generated once with `SecureRandom` and stored on the device
 - a **recent activity** log of what the agent has done
 
-`New token` rotates the token and restarts the server; any client holding the old one is cut off.
+`Regenerate` rotates the token and restarts the server; any client holding the old one is cut off.
 
 ## Connecting a client
 
@@ -75,7 +73,7 @@ tells you whether tool dispatch works. Run it on the tablet itself, or over `adb
 | `list_media` | Media assets, with the ids `add_clip` needs. |
 | `list_clips` | Every clip: track, start/end, trim, transform, keyframe count. |
 | `list_look_presets` | Colour looks, for `apply_look`. |
-| `fetch_url` | **The browser.** Download an image, video or audio file from a direct URL into the media library, ready for `add_clip`. http/https, 250 MB, 60 s timeout. |
+| `fetch_url` | **The browser.** Download an image, video or audio file from a direct URL into the media library, ready for `add_clip`. `https` remotely (or `http` on `127.0.0.1`/`localhost`), 250 MB, 60 s timeout. |
 | `add_clip` | Place an asset on a track at a time. Returns the clip id. |
 | `update_clip` | Change any property of one clip — position, trim, track, transform, volume, text, fades, full colour grade. Only the keys you pass change. |
 | `delete_clip` | Remove one clip. |

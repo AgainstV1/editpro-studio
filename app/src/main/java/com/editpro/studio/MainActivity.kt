@@ -289,7 +289,21 @@ fun EditProWorkspaceScreen(
         val geom = timelineGeometry
         val pos = dragPosition
         val target = if (geom == null) natural else {
-            val index = ((pos.y - geom.tracksTopY) / geom.rowHeightPx).toInt()
+            val relY = (pos.y - geom.tracksTopY) + geom.vScrollPx
+            val index = if (geom.trackHeightsPx.isNotEmpty()) {
+                var acc = 0f
+                var found = -1
+                for ((idx, h) in geom.trackHeightsPx.withIndex()) {
+                    if (relY >= acc && relY < acc + h) {
+                        found = idx
+                        break
+                    }
+                    acc += h
+                }
+                found
+            } else {
+                (relY / geom.rowHeightPx).toInt()
+            }
             val track = TimelineTrack.entries.getOrNull(index)
             when {
                 track == null || track == TimelineTrack.TEXT -> natural
@@ -356,7 +370,17 @@ fun EditProWorkspaceScreen(
                         else -> Unit
                     }
                 }
-                if (ctrl) {
+                if (ctrl && alt) {
+                    when (ev.key) {
+                        Key.P -> { viewModel.setShowPresetsModal(true); return@onPreviewKeyEvent true }
+                        Key.F -> { viewModel.toggleAutoFitTimeline(); return@onPreviewKeyEvent true }
+                        Key.C -> { viewModel.toggleCompactTimeline(); return@onPreviewKeyEvent true }
+                        Key.S -> { viewModel.toggleMagneticSnap(); return@onPreviewKeyEvent true }
+                        Key.G -> { viewModel.toggleFollowPlayhead(); return@onPreviewKeyEvent true }
+                        else -> Unit
+                    }
+                }
+                if (ctrl && !alt) {
                     when (ev.key) {
                         Key.N -> { requestNewProject(); return@onPreviewKeyEvent true }
                         Key.S -> {
@@ -367,10 +391,6 @@ fun EditProWorkspaceScreen(
                         Key.E -> { viewModel.setShowExportModal(true); return@onPreviewKeyEvent true }
                         Key.K -> { viewModel.setShowToolsModal(true); return@onPreviewKeyEvent true }
                         Key.I -> { requestImportMedia(); return@onPreviewKeyEvent true }
-                        Key.P -> if (alt) {
-                            viewModel.setShowPresetsModal(true)
-                            return@onPreviewKeyEvent true
-                        } else Unit
                         else -> Unit
                     }
                 }
@@ -378,6 +398,9 @@ fun EditProWorkspaceScreen(
                 when (ev.key) {
                     Key.Spacebar -> { viewModel.togglePlayPause(); true }
                     Key.S -> if (!ctrl && !alt) { viewModel.splitAtPlayhead(); true } else false
+                    Key.V -> if (!ctrl && !alt) { viewModel.addAssetByKindToTimeline(AssetKind.VIDEO); true } else false
+                    Key.A -> if (!ctrl && !alt) { viewModel.addAssetByKindToTimeline(AssetKind.AUDIO); true } else false
+                    Key.I -> if (!ctrl && !alt) { viewModel.addAssetByKindToTimeline(AssetKind.IMAGE); true } else false
                     Key.Delete, Key.Backspace -> {
                         if (shift) viewModel.rippleDeleteSelectedClip() else viewModel.deleteSelectedClips()
                         true
@@ -387,6 +410,8 @@ fun EditProWorkspaceScreen(
                     Key.M -> if (ctrl) { viewModel.addMarkerAtPlayhead(); true } else false
                     Key.T -> if (!ctrl && !alt) { viewModel.addBlankTextClip(); true } else false
                     Key.Backslash -> { viewModel.toggleGradeSplitWipe(); true }
+                    Key.MoveHome -> { viewModel.seekTo(0.0); true }
+                    Key.MoveEnd -> { viewModel.seekTo(state.durationSec); true }
                     Key.DirectionLeft -> { viewModel.seekTo(state.playheadSec - 0.1); true }
                     Key.DirectionRight -> { viewModel.seekTo(state.playheadSec + 0.1); true }
                     else -> false

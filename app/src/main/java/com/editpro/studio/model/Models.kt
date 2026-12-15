@@ -310,12 +310,29 @@ object TimelineEngine {
     fun starts(clips: List<TimelineClip>, assetsById: Map<String, MediaAsset>): List<ResolvedClip> {
         var cursor = 0.0
         return clips.map { c ->
-            val dur = sourceSpanDuration(c, assetsById)
+            val dur = clipDuration(c, assetsById)
             val st = if (c.startAt.isFinite()) max(0.0, c.startAt) else cursor
             cursor = max(cursor, st + dur)
             ResolvedClip(clip = c, start = st, duration = dur)
         }.sortedBy { it.start }
     }
+
+    /**
+     * Returns visible visual clips active at [playheadSec] in deterministic z-order
+     * (VIDEO -> VIDEO2 -> OVERLAY, then chronological start).
+     */
+    fun activeVisualLayers(
+        resolvedClips: List<ResolvedClip>,
+        playheadSec: Double,
+        trackStates: Map<TimelineTrack, TrackState>
+    ): List<ResolvedClip> = resolvedClips
+        .filter { rc ->
+            rc.clip.track.isVisual &&
+                trackStates[rc.clip.track]?.hidden != true &&
+                playheadSec >= rc.start &&
+                playheadSec <= rc.end
+        }
+        .sortedWith(compareBy({ it.clip.track.ordinal }, { it.start }))
 
     fun calcProjectDuration(clips: List<TimelineClip>, assetsById: Map<String, MediaAsset>): Double {
         return starts(clips, assetsById).maxOfOrNull { it.end } ?: 0.0

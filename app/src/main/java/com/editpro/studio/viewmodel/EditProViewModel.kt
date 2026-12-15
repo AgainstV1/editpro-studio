@@ -61,6 +61,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.security.SecureRandom
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -244,6 +245,7 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
 
     init {
         loadPersistedPreferences()
+        loadPersistedPresets()
         loadRecentProjects()
         loadClipMenu()
         loadMcpToken()
@@ -276,25 +278,49 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
 
     private fun recoverAutosaveIfPresent() {
         val raw = prefs.getString("filmcraft_autosave", null) ?: return
-        try {
-            val doc = ProjectSerializer.deserializeProject(raw)
-            if (doc.clips.isNotEmpty() || doc.assets.isNotEmpty()) {
-                val dur = TimelineEngine.calcProjectDuration(doc.clips, doc.assets.associateBy { it.id })
-                _uiState.update {
-                    it.copy(
-                        projectName = doc.name,
-                        projectSettings = doc.settings,
-                        assets = doc.assets,
-                        clips = doc.clips,
-                        markers = doc.markers,
-                        durationSec = dur,
-                        selectedClipId = doc.clips.firstOrNull()?.id,
-                        selectedClipIds = doc.clips.firstOrNull()?.let { c -> setOf(c.id) } ?: emptySet(),
-                        saveStatus = "Recovered autosaved project · ${doc.name}"
-                    )
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val doc = ProjectSerializer.deserializeProject(raw)
+                if (doc.clips.isNotEmpty() || doc.assets.isNotEmpty()) {
+                    val rehydrated = rehydrateAssetVisuals(doc.assets)
+                    val dur = TimelineEngine.calcProjectDuration(doc.clips, rehydrated.associateBy { it.id })
+                    withContext(Dispatchers.Main) {
+                        // Only apply recovered autosave if the user hasn't already loaded or created content.
+                        if (_uiState.value.clips.isEmpty() && _uiState.value.assets.isEmpty()) {
+                            _uiState.update {
+                                it.copy(
+                                    projectName = doc.name,
+                                    projectSettings = doc.settings,
+                                    assets = rehydrated,
+                                    clips = doc.clips,
+                                    markers = doc.markers,
+                                    durationSec = dur,
+                                    selectedClipId = doc.clips.firstOrNull()?.id,
+                                    selectedClipIds = doc.clips.firstOrNull()?.let { c -> setOf(c.id) } ?: emptySet(),
+                                    saveStatus = "Recovered autosaved project · ${doc.name}"
+                                )
+                            }
+                        }
+                    }
                 }
+            } catch (_: Exception) {
             }
-        } catch (_: Exception) {
+        }
+    }
+
+    private fun rehydrateAssetVisuals(assets: List<MediaAsset>): List<MediaAsset> {
+        val ctx = getApplication<Application>()
+        return assets.map { a ->
+            val path = a.localPath ?: return@map a
+            val file = File(path)
+            if (!file.exists()) return@map a
+            when {
+                a.kind == AssetKind.VIDEO && a.filmstripPaths.isEmpty() ->
+                    a.copy(filmstripPaths = MediaEngine.extractVideoFilmstrip(ctx, a.id, file, a.durationSec))
+                a.kind == AssetKind.AUDIO && a.waveformPeaks.isEmpty() ->
+                    a.copy(waveformPeaks = MediaEngine.extractAudioWaveformPeaks(file, 240))
+                else -> a
+            }
         }
     }
 
@@ -686,6 +712,17 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
     // -------------------------------------------------------------------------
     // TIMELINE CLIP & TRACK EDITING OPERATIONS
     // -------------------------------------------------------------------------
+    fun addAssetByKindToTimeline(kind: AssetKind) {
+        val s = _uiState.value
+        val selected = s.selectedAsset?.takeIf { it.kind == kind }
+        val asset = selected ?: s.assets.firstOrNull { it.kind == kind }
+        if (asset == null) {
+            showToast("Import a ${kind.id} file first")
+            return
+        }
+        addAssetToTimeline(asset)
+    }
+
     fun addAssetToTimeline(asset: MediaAsset, targetTrack: TimelineTrack? = null, startAtOverride: Double? = null) {
         snapHistory()
         val s = _uiState.value
@@ -862,10 +899,14 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
         val updatedTrimIn = newTrimInSec?.coerceIn(0.0, max(0.0, (newTrimOutSec ?: target.trimOut) - 0.1)) ?: target.trimIn
         val updatedTrimOut = newTrimOutSec?.coerceIn(updatedTrimIn + 0.1, maxOut) ?: target.trimOut
         val destTrack = newTrack ?: target.track
-        val dur = max(0.1, updatedTrimOut - updatedTrimIn)
+        val speed = target.speed.coerceIn(0.25, 4.0)
+        val dur = max(0.1, (updatedTrimOut - updatedTrimIn) / speed)
 
-        val resolvedStart = if (desiredStartSec != null) {
-            TimelineEngine.resolveTimelineStart(
+        val isTrimming = newTrimInSec != null || newTrimOutSec != null
+        val resolvedStart = when {
+            desiredStartSec == null -> target.startAt
+            isTrimming -> max(0.0, desiredStartSec)
+            else -> TimelineEngine.resolveTimelineStart(
                 desired = desiredStartSec,
                 duration = dur,
                 track = destTrack,
@@ -877,7 +918,7 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
                 playhead = s.playheadSec,
                 magneticSnap = s.magneticSnap
             )
-        } else target.startAt
+        }
 
         _uiState.update { state ->
             state.copy(
@@ -908,7 +949,8 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         snapHistory()
-        val cutPoint = c.trimIn + (s.playheadSec - rc.start)
+        val speed = c.speed.coerceIn(0.25, 4.0)
+        val cutPoint = c.trimIn + (s.playheadSec - rc.start) * speed
         val leftClip = c.copy(trimOut = cutPoint)
         val rightClip = c.copy(
             id = generateUid(),
@@ -996,7 +1038,7 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         snapHistory()
-        val spanShift = group.maxOf { TimelineEngine.sourceSpanDuration(it, s.assetsById) }.coerceAtLeast(0.1)
+        val spanShift = group.maxOf { TimelineEngine.clipDuration(it, s.assetsById) }.coerceAtLeast(0.1)
         val copies = group.map { orig ->
             val st = s.resolvedClips.find { it.clip.id == orig.id }?.start ?: orig.startAt
             orig.copy(
@@ -1146,7 +1188,7 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         val rc = s.resolvedClips.find { it.clip.id == c.id }
-        val localTime = c.trimIn + max(0.0, s.playheadSec - (rc?.start ?: 0.0))
+        val localTime = c.trimIn + max(0.0, s.playheadSec - (rc?.start ?: 0.0)) * c.speed.coerceIn(0.25, 4.0)
         viewModelScope.launch {
             val freezeAsset = MediaEngine.extractFreezeFrameAsset(
                 context = getApplication(),
@@ -1250,7 +1292,7 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
     fun applyMotionPreset(presetName: String) {
         val s = _uiState.value
         val c = s.selectedClip ?: run { showToast("Select a timeline clip first."); return }
-        val dur = TimelineEngine.sourceSpanDuration(c, s.assetsById)
+        val dur = TimelineEngine.clipDuration(c, s.assetsById)
         snapHistory()
         val customSteps = s.customMotionPresets[presetName]
         val updated = if (customSteps != null) {
@@ -1278,7 +1320,7 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
         val s = _uiState.value
         val rigPreset = s.allEquipmentRigs[name] ?: return
         val c = s.selectedClip ?: run { showToast("Select a clip first"); return }
-        val dur = TimelineEngine.sourceSpanDuration(c, s.assetsById)
+        val dur = TimelineEngine.clipDuration(c, s.assetsById)
         snapHistory()
         updateSelectedClip { cur ->
             var next = cur.copy(
@@ -1689,14 +1731,13 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
         try {
             val doc = ProjectSerializer.deserializeProject(rawJson)
             snapHistory()
-            val mergedAssets = (_uiState.value.assets + doc.assets).distinctBy { it.id }
-            val dur = TimelineEngine.calcProjectDuration(doc.clips, mergedAssets.associateBy { it.id })
+            val dur = TimelineEngine.calcProjectDuration(doc.clips, doc.assets.associateBy { it.id })
             _uiState.update {
                 it.copy(
                     showHome = false,
                     projectName = doc.name,
                     projectSettings = doc.settings,
-                    assets = mergedAssets,
+                    assets = doc.assets,
                     clips = doc.clips,
                     markers = doc.markers,
                     durationSec = dur,
@@ -1705,6 +1746,15 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
                     selectedClipIds = doc.clips.firstOrNull()?.let { c -> setOf(c.id) } ?: emptySet(),
                     saveStatus = "Project opened · ${doc.name}"
                 )
+            }
+            scheduleAutosave()
+            viewModelScope.launch(Dispatchers.IO) {
+                val rehydrated = rehydrateAssetVisuals(doc.assets)
+                if (rehydrated != doc.assets) {
+                    withContext(Dispatchers.Main) {
+                        _uiState.update { it.copy(assets = rehydrated) }
+                    }
+                }
             }
             showToast("Project opened: ${doc.name}")
         } catch (e: Exception) {
@@ -1717,6 +1767,7 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
         val clean = name.trim()
         if (clean.isEmpty()) return
         _uiState.update { it.copy(customStylePresets = it.customStylePresets + (clean to c.filters)) }
+        persistCustomPresets()
         showToast("Saved style preset: $clean")
     }
 
@@ -1726,7 +1777,7 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
         if (c.keyframes.isEmpty()) { showToast("Add keyframes first"); return }
         val clean = name.trim()
         if (clean.isEmpty()) return
-        val dur = max(0.1, TimelineEngine.sourceSpanDuration(c, s.assetsById))
+        val dur = max(0.1, TimelineEngine.clipDuration(c, s.assetsById))
         val baseScale = c.scale / 100.0
         val steps = c.keyframes.map { k ->
             MotionKeyframeStep(
@@ -1739,6 +1790,7 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
             )
         }
         _uiState.update { it.copy(customMotionPresets = it.customMotionPresets + (clean to steps)) }
+        persistCustomPresets()
         showToast("Saved motion preset: $clean")
     }
 
@@ -1754,68 +1806,130 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
             rig = c.rig
         )
         _uiState.update { it.copy(customEquipmentRigs = it.customEquipmentRigs + (clean to rig)) }
+        persistCustomPresets()
         showToast("Saved equipment rig: $clean")
     }
 
     fun hotImportPresetBundleJson(rawJson: String) {
         try {
-            val obj = JSONObject(rawJson)
-            var count = 0
-            val newStyles = _uiState.value.customStylePresets.toMutableMap()
-            obj.optJSONObject("styles")?.let { stylesObj ->
-                for (key in stylesObj.keys()) {
-                    val item = stylesObj.optJSONObject(key)
-                    val filterJson = item?.optJSONObject("style")?.optJSONObject("filters") ?: item?.optJSONObject("filters")
-                    if (filterJson != null) {
-                        newStyles[key] = ProjectSerializer.jsonToFilters(filterJson)
-                        count++
-                    }
-                }
-            }
-            val newEq = _uiState.value.customEquipmentRigs.toMutableMap()
-            obj.optJSONObject("equipment")?.let { eqObj ->
-                for (key in eqObj.keys()) {
-                    val item = eqObj.optJSONObject(key) ?: continue
-                    newEq[key] = EquipmentRigPreset(
-                        name = key,
-                        category = item.optString("category", "custom"),
-                        scale = item.optDouble("scale", 100.0),
-                        filters = item.optJSONObject("filters")?.let { ProjectSerializer.jsonToFilters(it) },
-                        rig = ProjectSerializer.jsonToRig(item.optJSONObject("rig"))
-                    )
-                    count++
-                }
-            }
-            val newAud = _uiState.value.customAudioGear.toMutableMap()
-            obj.optJSONObject("audioPresets")?.let { audObj ->
-                for (key in audObj.keys()) {
-                    val item = audObj.optJSONObject(key) ?: continue
-                    val eqArr = item.optJSONArray("eq")
-                    val eqList = if (eqArr != null && eqArr.length() == 5) {
-                        (0 until 5).map { eqArr.optDouble(it, 0.0) }
-                    } else listOf(0.0, 0.0, 0.0, 0.0, 0.0)
-                    newAud[key] = AudioGearPreset(
-                        name = key,
-                        eq = eqList,
-                        comp = item.optDouble("comp", 0.0),
-                        pan = item.optDouble("pan", 0.0),
-                        deess = item.optDouble("deess", 0.0),
-                        reverb = item.optDouble("reverb", 0.0),
-                        volume = item.optDouble("volume", 100.0)
-                    )
-                    count++
-                }
-            }
+            val (styles, motions, eq, aud) = parsePresetBundleIntoMaps(rawJson)
+            val count = styles.size + motions.size + eq.size + aud.size
             _uiState.update {
                 it.copy(
-                    customStylePresets = newStyles,
-                    customEquipmentRigs = newEq,
-                    customAudioGear = newAud
+                    customStylePresets = it.customStylePresets + styles,
+                    customMotionPresets = it.customMotionPresets + motions,
+                    customEquipmentRigs = it.customEquipmentRigs + eq,
+                    customAudioGear = it.customAudioGear + aud
                 )
             }
+            persistCustomPresets()
             showToast("Hot-imported $count preset & equipment item(s) live!")
         } catch (e: Exception) {
             showToast("Invalid preset pack JSON: ${e.message}")
+        }
+    }
+
+    private data class ParsedBundle(
+        val styles: Map<String, ClipFilters>,
+        val motions: Map<String, List<MotionKeyframeStep>>,
+        val equipment: Map<String, EquipmentRigPreset>,
+        val audio: Map<String, AudioGearPreset>
+    )
+
+    private fun parsePresetBundleIntoMaps(rawJson: String): ParsedBundle {
+        val obj = JSONObject(rawJson)
+        val newStyles = mutableMapOf<String, ClipFilters>()
+        obj.optJSONObject("styles")?.let { stylesObj ->
+            for (key in stylesObj.keys()) {
+                val item = stylesObj.optJSONObject(key)
+                val filterJson = item?.optJSONObject("style")?.optJSONObject("filters") ?: item?.optJSONObject("filters")
+                if (filterJson != null) {
+                    newStyles[key] = ProjectSerializer.jsonToFilters(filterJson)
+                }
+            }
+        }
+        val newMotions = mutableMapOf<String, List<MotionKeyframeStep>>()
+        obj.optJSONObject("motions")?.let { motionsObj ->
+            for (key in motionsObj.keys()) {
+                val arr = motionsObj.optJSONArray(key) ?: continue
+                val steps = (0 until arr.length()).mapNotNull { i ->
+                    arr.optJSONObject(i)?.let { st ->
+                        MotionKeyframeStep(
+                            timeSec = st.optDouble("t", 0.0),
+                            scale = if (st.has("scale")) st.optDouble("scale") else null,
+                            opacity = if (st.has("opacity")) st.optDouble("opacity") else null,
+                            rotation = if (st.has("rotation")) st.optDouble("rotation") else null,
+                            x = if (st.has("x")) st.optDouble("x") else null,
+                            y = if (st.has("y")) st.optDouble("y") else null
+                        )
+                    }
+                }
+                if (steps.isNotEmpty()) newMotions[key] = steps
+            }
+        }
+        val newEq = mutableMapOf<String, EquipmentRigPreset>()
+        obj.optJSONObject("equipment")?.let { eqObj ->
+            for (key in eqObj.keys()) {
+                val item = eqObj.optJSONObject(key) ?: continue
+                newEq[key] = EquipmentRigPreset(
+                    name = key,
+                    category = item.optString("category", "custom"),
+                    scale = item.optDouble("scale", 100.0),
+                    filters = item.optJSONObject("filters")?.let { ProjectSerializer.jsonToFilters(it) },
+                    rig = ProjectSerializer.jsonToRig(item.optJSONObject("rig"))
+                )
+            }
+        }
+        val newAud = mutableMapOf<String, AudioGearPreset>()
+        obj.optJSONObject("audioPresets")?.let { audObj ->
+            for (key in audObj.keys()) {
+                val item = audObj.optJSONObject(key) ?: continue
+                val eqArr = item.optJSONArray("eq")
+                val eqList = if (eqArr != null && eqArr.length() == 5) {
+                    (0 until 5).map { eqArr.optDouble(it, 0.0) }
+                } else listOf(0.0, 0.0, 0.0, 0.0, 0.0)
+                newAud[key] = AudioGearPreset(
+                    name = key,
+                    eq = eqList,
+                    comp = item.optDouble("comp", 0.0),
+                    pan = item.optDouble("pan", 0.0),
+                    deess = item.optDouble("deess", 0.0),
+                    reverb = item.optDouble("reverb", 0.0),
+                    volume = item.optDouble("volume", 100.0)
+                )
+            }
+        }
+        return ParsedBundle(newStyles, newMotions, newEq, newAud)
+    }
+
+    private fun persistCustomPresets() {
+        val s = _uiState.value
+        runCatching {
+            val json = ProjectSerializer.exportPresetBundleJson(
+                customStyles = s.customStylePresets,
+                customMotions = s.customMotionPresets,
+                customEquipment = s.customEquipmentRigs,
+                customAudioGear = s.customAudioGear
+            )
+            prefs.edit().putString("custom_presets_bundle", json).apply()
+        }
+    }
+
+    private fun loadPersistedPresets() {
+        val raw = prefs.getString("custom_presets_bundle", null) ?: return
+        runCatching {
+            val parsed = parsePresetBundleIntoMaps(raw)
+            // Keep only custom entries (or ones not identical to built-in) so built-in lists aren't duplicated
+            val customEq = parsed.equipment.filterKeys { it !in PresetCatalog.builtinEquipmentRigs }
+            val customAud = parsed.audio.filterKeys { it !in PresetCatalog.builtinAudioGear }
+            _uiState.update {
+                it.copy(
+                    customStylePresets = parsed.styles,
+                    customMotionPresets = parsed.motions,
+                    customEquipmentRigs = customEq,
+                    customAudioGear = customAud
+                )
+            }
         }
     }
 
@@ -1959,6 +2073,7 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
                         assetsById = s.assetsById,
                         trackStates = s.trackStates,
                         settings = job.settings,
+                        rangeOverride = job.range,
                         onProgress = { pct, msg ->
                             _uiState.update {
                                 it.copy(
@@ -2240,8 +2355,11 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
      * through a tunnel, where the token is the only thing guarding the project.
      */
     private fun generateMcpToken(): String {
-        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".toList()
-        return (1..24).map { chars.random() }.joinToString("")
+        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val rng = SecureRandom()
+        return buildString(24) {
+            repeat(24) { append(chars[rng.nextInt(chars.length)]) }
+        }
     }
 
     private fun appendMcpLog(message: String) {
@@ -2279,6 +2397,39 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
         return created.id
     }
 
+    fun mcpAddTextClip(text: String, startSec: Double?, durationSec: Double?): String {
+        snapHistory()
+        val s = _uiState.value
+        val clip = TimelineClip(
+            id = generateUid(),
+            assetId = null,
+            track = TimelineTrack.TEXT,
+            startAt = (startSec ?: s.playheadSec).coerceAtLeast(0.0),
+            trimIn = 0.0,
+            trimOut = (durationSec ?: 5.0).coerceAtLeast(0.1),
+            text = text,
+            fontSize = 42,
+            fontFamily = "system-ui",
+            fontWeight = 800,
+            textColor = "#ffffff",
+            textAlign = "center",
+            strokeColor = "#000000",
+            strokeWidth = 0f,
+            shadow = true,
+            label = "Text Overlay"
+        )
+        _uiState.update {
+            it.copy(
+                clips = it.clips + clip,
+                selectedClipId = clip.id,
+                selectedClipIds = setOf(clip.id),
+                activeInspectorTab = InspectorTab.CLIP
+            )
+        }
+        recalcAndSync("Text overlay added")
+        return clip.id
+    }
+
     fun mcpUpdateClip(clipId: String, apply: (TimelineClip) -> TimelineClip): Boolean {
         if (_uiState.value.clips.none { it.id == clipId }) return false
         snapHistory()
@@ -2304,11 +2455,14 @@ class EditProViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun mcpSplitClip(clipId: String, atSec: Double): Boolean {
-        if (_uiState.value.clips.none { it.id == clipId }) return false
+        val s = _uiState.value
+        val rc = s.resolvedClips.find { it.clip.id == clipId } ?: return false
+        if (atSec <= rc.start + 0.05 || atSec >= rc.end - 0.05) return false
         selectClip(clipId, false)
         seekTo(atSec)
+        val countBefore = _uiState.value.clips.size
         splitAtPlayhead()
-        return true
+        return _uiState.value.clips.size > countBefore
     }
 
     fun mcpApplyLook(clipId: String, presetId: String): Boolean {

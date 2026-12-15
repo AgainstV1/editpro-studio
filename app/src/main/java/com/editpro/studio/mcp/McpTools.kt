@@ -45,7 +45,7 @@ class McpTools(private val viewModel: EditProViewModel) {
                 JSONObject()
                     .put("name", "editpro-studio")
                     .put("title", "Edit Pro Studio")
-                    .put("version", "2.4.0")
+                    .put("version", "3.0.0")
             )
             .put(
                 "instructions",
@@ -230,7 +230,7 @@ class McpTools(private val viewModel: EditProViewModel) {
             "fetch_url",
             "Download an image, video or audio file from a URL straight into the media library and " +
                 "return its asset id, ready for add_clip. Direct media links only - not HTML pages. " +
-                "http/https, 250 MB limit, 60 s timeout.",
+                "https remotely (or http on localhost), 250 MB limit, 60 s timeout.",
             obj(
                 p("url", "string", "Direct link to an image, video or audio file."),
                 p("name", "string", "Optional filename to store it under.")
@@ -391,19 +391,11 @@ class McpTools(private val viewModel: EditProViewModel) {
                 p("durationSec", "number", "How long the title stays up.")
             ),
         ) { args ->
-            val before = viewModel.uiState.value.clips.map { it.id }.toSet()
-            viewModel.addBlankTextClip()
-            val created = viewModel.uiState.value.clips.lastOrNull { it.id !in before }
-                ?: throw IllegalStateException("Could not create a text clip.")
             val text = args.optString("text", "Title")
-            viewModel.mcpUpdateClip(created.id) { clip ->
-                clip.copy(
-                    text = text,
-                    startAt = if (args.has("startSec")) args.optDouble("startSec", clip.startAt) else clip.startAt,
-                    trimOut = if (args.has("durationSec")) args.optDouble("durationSec", clip.trimOut) else clip.trimOut
-                )
-            }
-            JSONObject().put("clipId", created.id)
+            val startSec = if (args.has("startSec")) args.optDouble("startSec") else null
+            val durationSec = if (args.has("durationSec")) args.optDouble("durationSec") else null
+            val id = viewModel.mcpAddTextClip(text, startSec, durationSec)
+            JSONObject().put("clipId", id)
         },
 
         ToolSpec(
