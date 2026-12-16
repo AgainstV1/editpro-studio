@@ -243,9 +243,11 @@ object NativeVideoExporter {
                 }
                 val ptsUs = ((frameIdx.toDouble() / fps) * 1_000_000.0).toLong()
                 val inputImage = runCatching { encoder.getInputImage(inIdx) }.getOrNull()
-                if (inputImage != null) {
-                    writeArgbToYuvImage(argbPixels, inputImage, width, height)
-                    encoder.queueInputBuffer(inIdx, 0, yuvBuffer.size, ptsUs, 0)
+                if (inputImage != null && writeArgbToYuvImage(argbPixels, inputImage, width, height)) {
+                    // Size comes from the image we just wrote into, not from yuvBuffer, which is
+                    // untouched on this path.
+                    val imageBytes = inputImage.planes.sumOf { it.buffer.capacity() }
+                    encoder.queueInputBuffer(inIdx, 0, imageBytes, ptsUs, 0)
                 } else {
                     argbToNv12(argbPixels, yuvBuffer, width, height)
                     val inputBuf = encoder.getInputBuffer(inIdx)
@@ -524,9 +526,13 @@ object NativeVideoExporter {
         canvas.drawBitmap(bmp, null, dst, paint)
     }
 
-    private fun writeArgbToYuvImage(argb: IntArray, image: Image, width: Int, height: Int) {
+    /**
+     * Writes [argb] into [image]'s planes. Returns false if the image does not have the three
+     * planes a YUV420 frame needs, so the caller can fall back rather than queue untouched data.
+     */
+    private fun writeArgbToYuvImage(argb: IntArray, image: Image, width: Int, height: Int): Boolean {
         val planes = image.planes
-        if (planes.size < 3) return
+        if (planes.size < 3) return false
         val yPlane = planes[0]
         val uPlane = planes[1]
         val vPlane = planes[2]
@@ -564,6 +570,7 @@ object NativeVideoExporter {
                 }
             }
         }
+        return true
     }
 
     private fun argbToNv12(argb: IntArray, yuv: ByteArray, width: Int, height: Int) {
