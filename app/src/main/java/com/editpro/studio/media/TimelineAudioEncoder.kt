@@ -47,12 +47,15 @@ object TimelineAudioEncoder {
         fromSec: Double,
         toSec: Double
     ): EncodedAudio? {
+        val anySolo = listOf(TimelineTrack.AUDIO, TimelineTrack.AUDIO2).any { trackStates[it]?.solo == true }
         val audible = clips.filter { rc ->
             val ts = trackStates[rc.clip.track]
+            val soloAllowed = !anySolo || ts?.solo == true
             rc.clip.track.isAudio &&
                 rc.clip.assetId != null &&
                 ts?.muted != true &&
                 ts?.hidden != true &&
+                soloAllowed &&
                 rc.end > fromSec &&
                 rc.start < toSec
         }

@@ -219,9 +219,11 @@ fun InspectorPanel(
                         SectionHeader("${clip.track.label} · CLIP")
                         DraggableTimecode(
                             seconds = dur,
+                            onDragStart = onSnapHistory,
                             onDelta = { delta ->
                                 onUpdateClip { c ->
-                                    c.copy(trimOut = (c.trimOut + delta).coerceAtLeast(c.trimIn + 0.05))
+                                    val speed = c.speed.coerceIn(0.25, 4.0)
+                                    c.copy(trimOut = (c.trimOut + delta * speed).coerceAtLeast(c.trimIn + 0.1))
                                 }
                             },
                             secondsPerDp = 0.02,
@@ -241,6 +243,7 @@ fun InspectorPanel(
                         )
                         DraggableTimecode(
                             seconds = clip.startAt,
+                            onDragStart = onSnapHistory,
                             onDelta = { delta ->
                                 onUpdateClip { c ->
                                     c.copy(startAt = (c.startAt + delta).coerceAtLeast(0.0))
@@ -261,11 +264,13 @@ fun InspectorPanel(
                         )
                         DraggableTimecode(
                             seconds = clip.startAt + dur,
+                            onDragStart = onSnapHistory,
                             onDelta = { delta ->
                                 onUpdateClip { c ->
                                     val end = c.startAt + TimelineEngine.clipDuration(c, state.assetsById)
                                     val target = (end + delta).coerceAtLeast(c.startAt + 0.05)
-                                    c.copy(trimOut = (c.trimOut + (target - end)).coerceAtLeast(c.trimIn + 0.05))
+                                    val speed = c.speed.coerceIn(0.25, 4.0)
+                                    c.copy(trimOut = (c.trimOut + (target - end) * speed).coerceAtLeast(c.trimIn + 0.1))
                                 }
                             },
                             secondsPerDp = 0.02,
@@ -294,6 +299,7 @@ fun InspectorPanel(
                             valueText = "${clip.fontSize}px",
                             value = clip.fontSize.toFloat(),
                             range = 12f..140f,
+                            onSnapHistory = onSnapHistory,
                             onValueChange = { v -> onUpdateClip { it.copy(fontSize = v.roundToInt()) } }
                         )
                         InspectorSlider(
@@ -301,6 +307,7 @@ fun InspectorPanel(
                             valueText = "${clip.strokeWidth.roundToInt()}px",
                             value = clip.strokeWidth,
                             range = 0f..8f,
+                            onSnapHistory = onSnapHistory,
                             onValueChange = { v -> onUpdateClip { it.copy(strokeWidth = v) } }
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -310,6 +317,7 @@ fun InspectorPanel(
                                     isPrimary = clip.verticalPosition == pos,
                                     modifier = Modifier.weight(1f)
                                 ) {
+                                    onSnapHistory()
                                     onUpdateClip { it.copy(verticalPosition = pos) }
                                 }
                             }
@@ -321,6 +329,7 @@ fun InspectorPanel(
                         valueText = "${"%.2f".format(clip.trimIn)}s",
                         value = clip.trimIn.toFloat(),
                         range = 0f..max(0.2f, (clip.trimOut - 0.1).toFloat()),
+                        onSnapHistory = onSnapHistory,
                         onValueChange = { v -> onUpdateClip { it.copy(trimIn = v.toDouble()) } }
                     )
                     InspectorSlider(
@@ -328,6 +337,7 @@ fun InspectorPanel(
                         valueText = "${"%.2f".format(clip.trimOut)}s",
                         value = clip.trimOut.toFloat(),
                         range = (clip.trimIn + 0.1).toFloat()..max(10f, clip.trimOut.toFloat() + 10f),
+                        onSnapHistory = onSnapHistory,
                         onValueChange = { v -> onUpdateClip { it.copy(trimOut = v.toDouble()) } }
                     )
 
@@ -358,19 +368,19 @@ fun InspectorPanel(
 
                 InspectorTab.LAYOUT -> {
                     SectionHeader("TRANSFORM")
-                    InspectorSlider("Scale", "${clip.scale.roundToInt()}%", clip.scale.toFloat(), 10f..250f) { v ->
+                    InspectorSlider("Scale", "${clip.scale.roundToInt()}%", clip.scale.toFloat(), 10f..250f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(scale = v.toDouble()) }
                     }
-                    InspectorSlider("Opacity", "${clip.opacity.roundToInt()}%", clip.opacity.toFloat(), 0f..100f) { v ->
+                    InspectorSlider("Opacity", "${clip.opacity.roundToInt()}%", clip.opacity.toFloat(), 0f..100f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(opacity = v.toDouble()) }
                     }
-                    InspectorSlider("Rotation", "${clip.rotation.roundToInt()}°", clip.rotation.toFloat(), -180f..180f) { v ->
+                    InspectorSlider("Rotation", "${clip.rotation.roundToInt()}°", clip.rotation.toFloat(), -180f..180f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(rotation = v.toDouble()) }
                     }
-                    InspectorSlider("Position X", "${clip.x.roundToInt()}%", clip.x.toFloat(), -100f..100f) { v ->
+                    InspectorSlider("Position X", "${clip.x.roundToInt()}%", clip.x.toFloat(), -100f..100f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(x = v.toDouble()) }
                     }
-                    InspectorSlider("Position Y", "${clip.y.roundToInt()}%", clip.y.toFloat(), -100f..100f) { v ->
+                    InspectorSlider("Position Y", "${clip.y.roundToInt()}%", clip.y.toFloat(), -100f..100f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(y = v.toDouble()) }
                     }
 
@@ -390,13 +400,14 @@ fun InspectorPanel(
                         Checkbox(checked = clip.flipV, onCheckedChange = { v -> onSnapHistory(); onUpdateClip { it.copy(flipV = v) } })
                         Text("Flip V", color = palette.text, fontSize = 12.sp)
                     }
-                    InspectorSlider("Corner Radius", "${clip.cornerRadius}px", clip.cornerRadius.toFloat(), 0f..80f) { v ->
+                    InspectorSlider("Corner Radius", "${clip.cornerRadius}px", clip.cornerRadius.toFloat(), 0f..80f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(cornerRadius = v.roundToInt()) }
                     }
                     SectionHeader("BLEND MODE")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         listOf("normal", "screen", "multiply", "overlay", "lighten").forEach { bm ->
                             InspectorChip(text = bm, selected = clip.blendMode == bm) {
+                                onSnapHistory()
                                 onUpdateClip { it.copy(blendMode = bm) }
                             }
                         }
@@ -407,6 +418,7 @@ fun InspectorPanel(
                     SectionHeader("VELOCITY CURVE · ${clip.curveName.uppercase()}")
                     BezierCurveEditorCard(
                         bezier = clip.bezier,
+                        onSnapHistory = onSnapHistory,
                         onUpdateBezier = { nextBez, label ->
                             onUpdateClip { it.copy(bezier = nextBez, curveName = label) }
                         }
@@ -423,19 +435,19 @@ fun InspectorPanel(
                         }
                     }
                     val rig = clip.rig
-                    InspectorSlider("Tilt X (Pitch)", "${rig.tiltX.roundToInt()}°", rig.tiltX.toFloat(), -60f..60f) { v ->
+                    InspectorSlider("Tilt X (Pitch)", "${rig.tiltX.roundToInt()}°", rig.tiltX.toFloat(), -60f..60f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(rig = it.rig.copy(tiltX = v.toDouble())) }
                     }
-                    InspectorSlider("Swivel Y (Yaw)", "${rig.swivelY.roundToInt()}°", rig.swivelY.toFloat(), -60f..60f) { v ->
+                    InspectorSlider("Swivel Y (Yaw)", "${rig.swivelY.roundToInt()}°", rig.swivelY.toFloat(), -60f..60f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(rig = it.rig.copy(swivelY = v.toDouble())) }
                     }
-                    InspectorSlider("Shutter Angle", "${rig.shutter.roundToInt()}°", rig.shutter.toFloat(), 0f..360f) { v ->
+                    InspectorSlider("Shutter Angle · not rendered yet", "${rig.shutter.roundToInt()}°", rig.shutter.toFloat(), 0f..360f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(rig = it.rig.copy(shutter = v.toDouble())) }
                     }
-                    InspectorSlider("Chromatic Aberration", "${"%.1f".format(rig.aberration)}px", rig.aberration.toFloat(), 0f..12f) { v ->
+                    InspectorSlider("Chromatic Aberration · not rendered yet", "${"%.1f".format(rig.aberration)}px", rig.aberration.toFloat(), 0f..12f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(rig = it.rig.copy(aberration = v.toDouble())) }
                     }
-                    InspectorSlider("Anamorphic Squeeze", "${rig.anamorphic.roundToInt()}%", rig.anamorphic.toFloat(), 0f..35f) { v ->
+                    InspectorSlider("Anamorphic Squeeze", "${rig.anamorphic.roundToInt()}%", rig.anamorphic.toFloat(), 0f..35f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(rig = it.rig.copy(anamorphic = v.toDouble())) }
                     }
 
@@ -496,40 +508,40 @@ fun InspectorPanel(
 
                     val f = clip.filters
                     SectionHeader("ADJUSTMENTS")
-                    InspectorSlider("Brightness", "${f.brightness.roundToInt()}%", f.brightness.toFloat(), 0f..200f) { v ->
+                    InspectorSlider("Brightness", "${f.brightness.roundToInt()}%", f.brightness.toFloat(), 0f..200f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(filters = it.filters.copy(brightness = v.toDouble())) }
                     }
-                    InspectorSlider("Contrast", "${f.contrast.roundToInt()}%", f.contrast.toFloat(), 0f..220f) { v ->
+                    InspectorSlider("Contrast", "${f.contrast.roundToInt()}%", f.contrast.toFloat(), 0f..220f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(filters = it.filters.copy(contrast = v.toDouble())) }
                     }
-                    InspectorSlider("Saturation", "${f.saturation.roundToInt()}%", f.saturation.toFloat(), 0f..220f) { v ->
+                    InspectorSlider("Saturation", "${f.saturation.roundToInt()}%", f.saturation.toFloat(), 0f..220f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(filters = it.filters.copy(saturation = v.toDouble())) }
                     }
-                    InspectorSlider("Blur", "${"%.1f".format(f.blur)}px", f.blur.toFloat(), 0f..20f) { v ->
+                    InspectorSlider("Blur · preview only", "${"%.1f".format(f.blur)}px", f.blur.toFloat(), 0f..20f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(filters = it.filters.copy(blur = v.toDouble())) }
                     }
-                    InspectorSlider("Temperature", "${f.temperature.roundToInt()}", f.temperature.toFloat(), -100f..100f) { v ->
+                    InspectorSlider("Temperature", "${f.temperature.roundToInt()}", f.temperature.toFloat(), -100f..100f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(filters = it.filters.copy(temperature = v.toDouble())) }
                     }
-                    InspectorSlider("Tint", "${f.tint.roundToInt()}", f.tint.toFloat(), -100f..100f) { v ->
+                    InspectorSlider("Tint", "${f.tint.roundToInt()}", f.tint.toFloat(), -100f..100f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(filters = it.filters.copy(tint = v.toDouble())) }
                     }
-                    InspectorSlider("Sharpen", "${f.sharpen.roundToInt()}", f.sharpen.toFloat(), 0f..100f) { v ->
+                    InspectorSlider("Sharpen", "${f.sharpen.roundToInt()}", f.sharpen.toFloat(), 0f..100f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(filters = it.filters.copy(sharpen = v.toDouble())) }
                     }
-                    InspectorSlider("Vignette", "${f.vignette.roundToInt()}", f.vignette.toFloat(), 0f..100f) { v ->
+                    InspectorSlider("Vignette", "${f.vignette.roundToInt()}", f.vignette.toFloat(), 0f..100f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(filters = it.filters.copy(vignette = v.toDouble())) }
                     }
-                    InspectorSlider("Hue Shift", "${f.hue.roundToInt()}°", f.hue.toFloat(), -180f..180f) { v ->
+                    InspectorSlider("Hue Shift", "${f.hue.roundToInt()}°", f.hue.toFloat(), -180f..180f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(filters = it.filters.copy(hue = v.toDouble())) }
                     }
-                    InspectorSlider("Sepia", "${f.sepia.roundToInt()}%", f.sepia.toFloat(), 0f..100f) { v ->
+                    InspectorSlider("Sepia", "${f.sepia.roundToInt()}%", f.sepia.toFloat(), 0f..100f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(filters = it.filters.copy(sepia = v.toDouble())) }
                     }
-                    InspectorSlider("Invert", "${f.invert.roundToInt()}%", f.invert.toFloat(), 0f..100f) { v ->
+                    InspectorSlider("Invert", "${f.invert.roundToInt()}%", f.invert.toFloat(), 0f..100f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(filters = it.filters.copy(invert = v.toDouble())) }
                     }
-                    InspectorSlider("Film Grain", "${f.grain.roundToInt()}", f.grain.toFloat(), 0f..100f) { v ->
+                    InspectorSlider("Film Grain · preview only", "${f.grain.roundToInt()}", f.grain.toFloat(), 0f..100f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(filters = it.filters.copy(grain = v.toDouble())) }
                     }
 
@@ -541,18 +553,19 @@ fun InspectorPanel(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         listOf("none", "fade", "dissolve", "wipe", "slide", "zoom").forEach { tr ->
                             InspectorChip(text = tr, selected = clip.transition == tr) {
+                                onSnapHistory()
                                 onUpdateClip { it.copy(transition = tr) }
                             }
                         }
                     }
-                    InspectorSlider("Transition Duration", "${"%.2f".format(clip.transitionDuration)}s", clip.transitionDuration.toFloat(), 0.1f..2.0f) { v ->
+                    InspectorSlider("Transition Duration", "${"%.2f".format(clip.transitionDuration)}s", clip.transitionDuration.toFloat(), 0.1f..2.0f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(transitionDuration = v.toDouble()) }
                     }
-                    InspectorSlider("Volume", "${clip.volume.roundToInt()}%", clip.volume.toFloat(), 0f..200f) { v ->
+                    InspectorSlider("Volume", "${clip.volume.roundToInt()}%", clip.volume.toFloat(), 0f..200f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(volume = v.toDouble()) }
                     }
 
-                    SectionHeader("MASTERING & 5-BAND EQ")
+                    SectionHeader("MASTERING & 5-BAND EQ · NOT RENDERED YET")
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         state.allAudioGear.keys.take(8).forEach { gName ->
                             InspectorChip(
@@ -564,37 +577,39 @@ fun InspectorPanel(
                     }
                     FiveBandEqEditorCard(
                         eq = clip.audioEq,
+                        onSnapHistory = onSnapHistory,
                         onUpdateBand = { bandIdx, db ->
                             val nextEq = clip.audioEq.toMutableList().apply { this[bandIdx] = db }
                             onUpdateClip { it.copy(audioEq = nextEq) }
                         }
                     )
 
-                    InspectorSlider("Stereo Pan", "${clip.audioPan.roundToInt()}", clip.audioPan.toFloat(), -100f..100f) { v ->
+                    InspectorSlider("Stereo Pan · not rendered yet", "${clip.audioPan.roundToInt()}", clip.audioPan.toFloat(), -100f..100f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(audioPan = v.toDouble()) }
                     }
-                    InspectorSlider("Compressor", "${clip.audioComp.roundToInt()}%", clip.audioComp.toFloat(), 0f..100f) { v ->
+                    InspectorSlider("Compressor · not rendered yet", "${clip.audioComp.roundToInt()}%", clip.audioComp.toFloat(), 0f..100f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(audioComp = v.toDouble()) }
                     }
-                    InspectorSlider("De-Esser", "${clip.audioDeess.roundToInt()}%", clip.audioDeess.toFloat(), 0f..100f) { v ->
+                    InspectorSlider("De-Esser · not rendered yet", "${clip.audioDeess.roundToInt()}%", clip.audioDeess.toFloat(), 0f..100f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(audioDeess = v.toDouble()) }
                     }
-                    InspectorSlider("Reverb", "${clip.audioReverb.roundToInt()}%", clip.audioReverb.toFloat(), 0f..100f) { v ->
+                    InspectorSlider("Reverb · not rendered yet", "${clip.audioReverb.roundToInt()}%", clip.audioReverb.toFloat(), 0f..100f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(audioReverb = v.toDouble()) }
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         InspectorActionButton("Detect Beats", isPrimary = true, modifier = Modifier.weight(1f), onClick = onDetectBeats)
                         InspectorActionButton("Reset EQ", modifier = Modifier.weight(1f)) {
+                            onSnapHistory()
                             onUpdateClip { it.copy(audioEq = listOf(0.0, 0.0, 0.0, 0.0, 0.0), audioPan = 0.0, audioComp = 0.0, audioDeess = 0.0, audioReverb = 0.0) }
                         }
                     }
 
                     SectionHeader("FADES & AUTOMATION")
-                    InspectorSlider("Fade In", "${"%.2f".format(clip.fadeInAudio)}s", clip.fadeInAudio.toFloat(), 0f..10f) { v ->
+                    InspectorSlider("Fade In", "${"%.2f".format(clip.fadeInAudio)}s", clip.fadeInAudio.toFloat(), 0f..10f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(fadeInAudio = v.toDouble()) }
                     }
-                    InspectorSlider("Fade Out", "${"%.2f".format(clip.fadeOutAudio)}s", clip.fadeOutAudio.toFloat(), 0f..10f) { v ->
+                    InspectorSlider("Fade Out", "${"%.2f".format(clip.fadeOutAudio)}s", clip.fadeOutAudio.toFloat(), 0f..10f, onSnapHistory) { v ->
                         onUpdateClip { it.copy(fadeOutAudio = v.toDouble()) }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -607,6 +622,7 @@ fun InspectorPanel(
                             valueText = "${vp.value.roundToInt()}%",
                             value = vp.value.toFloat(),
                             range = 0f..200f,
+                            onSnapHistory = onSnapHistory,
                             onValueChange = { v -> onUpdateVolumePoint(idx, v.toDouble()) }
                         )
                     }
@@ -642,6 +658,7 @@ private fun ThreeWayColorWheelsCard(
             ColorWheelControl(
                 title = "LIFT",
                 rOffset = filters.liftR,
+                gOffset = filters.liftG,
                 bOffset = filters.liftB,
                 luma = filters.liftY,
                 onSnap = onSnapHistory,
@@ -651,6 +668,7 @@ private fun ThreeWayColorWheelsCard(
             ColorWheelControl(
                 title = "GAMMA",
                 rOffset = filters.gammaR,
+                gOffset = filters.gammaG,
                 bOffset = filters.gammaB,
                 luma = filters.gammaY,
                 onSnap = onSnapHistory,
@@ -660,6 +678,7 @@ private fun ThreeWayColorWheelsCard(
             ColorWheelControl(
                 title = "GAIN",
                 rOffset = filters.gainR,
+                gOffset = filters.gainG,
                 bOffset = filters.gainB,
                 luma = filters.gainY,
                 onSnap = onSnapHistory,
@@ -688,6 +707,7 @@ private fun ThreeWayColorWheelsCard(
 private fun ColorWheelControl(
     title: String,
     rOffset: Double,
+    gOffset: Double,
     bOffset: Double,
     luma: Double,
     onSnap: () -> Unit,
@@ -695,9 +715,13 @@ private fun ColorWheelControl(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalEditProPalette.current
+    val latestR by rememberUpdatedState(rOffset)
+    val latestG by rememberUpdatedState(gOffset)
+    val latestB by rememberUpdatedState(bOffset)
     val latestLuma by rememberUpdatedState(luma)
     val latestSnap by rememberUpdatedState(onSnap)
     val latestOnChange by rememberUpdatedState(onChange)
+    var snappedLuma by remember { mutableStateOf(false) }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -745,7 +769,14 @@ private fun ColorWheelControl(
         }
         Slider(
             value = luma.toFloat(),
-            onValueChange = { v -> latestOnChange(rOffset, (-rOffset - bOffset) * 0.5, bOffset, v.toDouble()) },
+            onValueChange = { v ->
+                if (!snappedLuma) {
+                    latestSnap()
+                    snappedLuma = true
+                }
+                latestOnChange(latestR, latestG, latestB, v.toDouble())
+            },
+            onValueChangeFinished = { snappedLuma = false },
             valueRange = -50f..50f,
             modifier = Modifier.height(22.dp)
         )
@@ -756,11 +787,13 @@ private fun ColorWheelControl(
 @Composable
 private fun BezierCurveEditorCard(
     bezier: List<Double>,
+    onSnapHistory: () -> Unit,
     onUpdateBezier: (List<Double>, String) -> Unit
 ) {
     val palette = LocalEditProPalette.current
     val pts = if (bezier.size == 4) bezier else listOf(0.42, 0.0, 0.58, 1.0)
     val latestPts by rememberUpdatedState(pts)
+    val latestSnap by rememberUpdatedState(onSnapHistory)
     val latestUpdate by rememberUpdatedState(onUpdateBezier)
 
     Column(
@@ -778,7 +811,9 @@ private fun BezierCurveEditorCard(
                 .clip(RoundedCornerShape(8.dp))
                 .background(Color(0xFF0A0B0F))
                 .pointerInput(Unit) {
-                    detectDragGestures { change, _ ->
+                    detectDragGestures(
+                        onDragStart = { latestSnap() }
+                    ) { change, _ ->
                         change.consume()
                         val pad = 14f
                         val nx = ((change.position.x - pad) / max(1f, size.width - pad * 2f)).coerceIn(0.02f, 0.98f).toDouble()
@@ -820,6 +855,7 @@ private fun BezierCurveEditorCard(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             PresetCatalog.bezierCurvePresets.forEach { (name, curve) ->
                 InspectorChip(text = name, selected = false) {
+                    latestSnap()
                     latestUpdate(curve, name)
                 }
             }
@@ -830,6 +866,7 @@ private fun BezierCurveEditorCard(
 @Composable
 private fun FiveBandEqEditorCard(
     eq: List<Double>,
+    onSnapHistory: () -> Unit,
     onUpdateBand: (Int, Double) -> Unit
 ) {
     val palette = LocalEditProPalette.current
@@ -875,6 +912,7 @@ private fun FiveBandEqEditorCard(
                 valueText = "${if (v > 0) "+" else ""}${"%.1f".format(v)} dB",
                 value = v.toFloat(),
                 range = -12f..12f,
+                onSnapHistory = onSnapHistory,
                 onValueChange = { nv -> onUpdateBand(idx, ((nv * 2f).roundToInt() / 2.0)) }
             )
         }
@@ -900,9 +938,11 @@ fun InspectorSlider(
     valueText: String,
     value: Float,
     range: ClosedFloatingPointRange<Float>,
+    onSnapHistory: (() -> Unit)? = null,
     onValueChange: (Float) -> Unit
 ) {
     val palette = LocalEditProPalette.current
+    var snappedInGesture by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -913,7 +953,14 @@ fun InspectorSlider(
         }
         Slider(
             value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = onValueChange,
+            onValueChange = { next ->
+                if (!snappedInGesture) {
+                    onSnapHistory?.invoke()
+                    snappedInGesture = true
+                }
+                onValueChange(next)
+            },
+            onValueChangeFinished = { snappedInGesture = false },
             valueRange = range,
             colors = SliderDefaults.colors(
                 thumbColor = palette.accent,

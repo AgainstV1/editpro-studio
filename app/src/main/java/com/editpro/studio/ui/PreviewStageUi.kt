@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -52,6 +53,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -124,12 +126,19 @@ fun PreviewCenterPanel(
                     .border(1.dp, borderAccent, RoundedCornerShape(10.dp))
                     .clipToBounds()
             ) {
-                val activeResolved = state.resolvedClips.filter { rc ->
-                    val hidden = state.trackStates[rc.clip.track]?.hidden == true
-                    !hidden && state.playheadSec >= rc.start && state.playheadSec <= rc.end
+                val visuals = remember(state.resolvedClips, state.playheadSec, state.trackStates) {
+                    TimelineEngine.activeVisualLayers(
+                        resolvedClips = state.resolvedClips,
+                        playheadSec = state.playheadSec,
+                        trackStates = state.trackStates
+                    ).filter { it.clip.assetId != null }
                 }
-                val visuals = activeResolved.filter { it.clip.track.isVisual && it.clip.assetId != null }
-                val texts = activeResolved.filter { it.clip.track == TimelineTrack.TEXT }
+                val texts = state.resolvedClips.filter { rc ->
+                    rc.clip.track == TimelineTrack.TEXT &&
+                        state.trackStates[TimelineTrack.TEXT]?.hidden != true &&
+                        state.playheadSec >= rc.start &&
+                        state.playheadSec <= rc.end
+                }
 
                 if (visuals.isEmpty() && texts.isEmpty()) {
                     Text(
@@ -142,18 +151,26 @@ fun PreviewCenterPanel(
                         modifier = Modifier.padding(horizontal = 24.dp)
                     )
                 } else {
+                    var maxVignette = 0.0
+                    var maxGrain = 0.0
                     for (rc in visuals) {
                         val c = rc.clip
                         val asset = c.assetId?.let { state.assetsById[it] } ?: continue
                         val localT = state.playheadSec - rc.start
                         val anim = TimelineEngine.animatedProps(c, localT)
                         val f = anim.filters
+                        maxVignette = max(maxVignette, f.vignette)
+                        maxGrain = max(maxGrain, f.grain)
 
                         val transDur = max(0.05, c.transitionDuration)
                         val transProgress = ((state.playheadSec - rc.start) / transDur).coerceIn(0.0, 1.0)
                         val fadeInAlpha = if (c.transition == "fade" || c.transition == "dissolve") transProgress else 1.0
+                        val exitProgress = if (c.transitionOut != "none") {
+                            ((rc.end - state.playheadSec) / transDur).coerceIn(0.0, 1.0)
+                        } else 1.0
                         val fadeOutAlpha = if (c.fadeOut > 0.0) ((rc.end - state.playheadSec) / c.fadeOut).coerceIn(0.0, 1.0) else 1.0
-                        val finalAlpha = ((anim.opacity / 100.0) * fadeInAlpha * fadeOutAlpha).toFloat().coerceIn(0f, 1f)
+                        val finalAlpha = ((anim.opacity / 100.0) * fadeInAlpha * exitProgress * fadeOutAlpha)
+                            .toFloat().coerceIn(0f, 1f)
                         val squeezeY = (1.0 - min(0.35, c.rig.anamorphic / 100.0)).toFloat()
 
                         val androidColorMatrix = remember(f) { MediaEngine.buildColorMatrix(f) }
@@ -249,7 +266,6 @@ fun PreviewCenterPanel(
                     }
 
                     // Vignette Layer
-                    val maxVignette = visuals.maxOfOrNull { it.clip.filters.vignette } ?: 0.0
                     if (maxVignette > 0.0) {
                         val vigAlpha = min(0.85, maxVignette / 100.0).toFloat()
                         Box(
@@ -264,7 +280,6 @@ fun PreviewCenterPanel(
                     }
 
                     // Film Grain Overlay
-                    val maxGrain = visuals.maxOfOrNull { it.clip.filters.grain } ?: 0.0
                     if (maxGrain > 1.0) {
                         val grainAlpha = ((maxGrain / 100.0) * 0.22).toFloat().coerceIn(0f, 0.25f)
                         val seed = (state.playheadSec * 24.0).toInt()
@@ -309,6 +324,25 @@ fun PreviewCenterPanel(
                         } catch (_: Exception) {
                             Color.White
                         }
+                        val fontFam = when (c.fontFamily) {
+                            "monospace" -> FontFamily.Monospace
+                            "serif", "Georgia" -> FontFamily.Serif
+                            else -> FontFamily.SansSerif
+                        }
+                        val txtAlign = when (c.textAlign) {
+                            "left" -> TextAlign.Start
+                            "right" -> TextAlign.End
+                            else -> TextAlign.Center
+                        }
+                        val txtWeight = if (c.fontWeight >= 700) FontWeight.ExtraBold else FontWeight.Medium
+                        val txtSize = (c.fontSize * 0.48f).coerceIn(12f, 64f).sp
+                        val txtShadow = if (c.shadow) {
+                            Shadow(
+                                color = Color.Black.copy(alpha = 0.78f),
+                                offset = Offset(0f, 2f),
+                                blurRadius = 6f
+                            )
+                        } else null
                         Box(
                             contentAlignment = align,
                             modifier = Modifier
@@ -324,17 +358,37 @@ fun PreviewCenterPanel(
                                     translationY = (anim.y / 100.0 * size.height).toFloat()
                                 }
                         ) {
-                            Text(
-                                text = c.text.ifEmpty { "Text" },
-                                color = txtColor,
-                                fontSize = (c.fontSize * 0.48f).coerceIn(12f, 64f).sp,
-                                fontWeight = if (c.fontWeight >= 700) FontWeight.ExtraBold else FontWeight.Medium,
-                                textAlign = when (c.textAlign) {
-                                    "left" -> TextAlign.Start
-                                    "right" -> TextAlign.End
-                                    else -> TextAlign.Center
+                            Box {
+                                if (c.strokeWidth > 0f) {
+                                    val strokeClr = try {
+                                        Color(android.graphics.Color.parseColor(c.strokeColor))
+                                    } catch (_: Exception) {
+                                        Color.Black
+                                    }
+                                    Text(
+                                        text = c.text.ifEmpty { "Text" },
+                                        style = TextStyle(
+                                            color = strokeClr,
+                                            fontSize = txtSize,
+                                            fontWeight = txtWeight,
+                                            fontFamily = fontFam,
+                                            textAlign = txtAlign,
+                                            drawStyle = Stroke(width = c.strokeWidth * 1.4f)
+                                        )
+                                    )
                                 }
-                            )
+                                Text(
+                                    text = c.text.ifEmpty { "Text" },
+                                    style = TextStyle(
+                                        color = txtColor,
+                                        fontSize = txtSize,
+                                        fontWeight = txtWeight,
+                                        fontFamily = fontFam,
+                                        textAlign = txtAlign,
+                                        shadow = txtShadow
+                                    )
+                                )
+                            }
                         }
                     }
 

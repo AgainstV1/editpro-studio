@@ -196,8 +196,8 @@ private fun AgentSettings(
     onDone: () -> Unit
 ) {
     val palette = LocalEditProPalette.current
-    var baseUrl by remember { mutableStateOf(state.agentBaseUrl) }
-    var model by remember { mutableStateOf(state.agentModel) }
+    var baseUrl by remember(state.agentBaseUrl) { mutableStateOf(state.agentBaseUrl) }
+    var model by remember(state.agentModel) { mutableStateOf(state.agentModel) }
     var key by remember { mutableStateOf("") }
     var preset by remember { mutableStateOf("") }
 

@@ -108,11 +108,22 @@ class AgentEngine(private val tools: McpTools) {
         return fallback
     }
 
-    /** Keeps everything after the system message, so context carries into the next turn. */
+    /**
+     * Keeps everything after the system message, bounded to [MAX_HISTORY_MESSAGES] on user-turn
+     * boundaries so tool calls and their results are never split.
+     */
     private fun commit(messages: JSONArray) {
         reset()
+        val entries = mutableListOf<JSONObject>()
         for (i in 1 until messages.length()) {
-            messages.optJSONObject(i)?.let { conversation.put(it) }
+            messages.optJSONObject(i)?.let { entries.add(it) }
+        }
+        var startIndex = (entries.size - MAX_HISTORY_MESSAGES).coerceAtLeast(0)
+        while (startIndex < entries.size && entries[startIndex].optString("role") != "user") {
+            startIndex++
+        }
+        for (i in startIndex until entries.size) {
+            conversation.put(entries[i])
         }
     }
 
@@ -128,6 +139,7 @@ class AgentEngine(private val tools: McpTools) {
     private companion object {
         const val MAX_STEPS = 8
         const val MAX_TOOL_CHARS = 4000
+        const val MAX_HISTORY_MESSAGES = 40
 
         val SYSTEM_PROMPT = """
             You are the editing assistant inside Edit Pro Studio, a multi-track video editor running

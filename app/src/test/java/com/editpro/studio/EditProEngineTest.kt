@@ -12,6 +12,7 @@ import com.editpro.studio.model.TimelineClip
 import com.editpro.studio.model.TimelineEngine
 import com.editpro.studio.model.TimelineMarker
 import com.editpro.studio.model.TimelineTrack
+import com.editpro.studio.model.TrackState
 import com.editpro.studio.model.VolumePoint
 import com.editpro.studio.model.formatTimecode
 import org.junit.Assert.assertEquals
@@ -171,5 +172,37 @@ class EditProEngineTest {
 
         val lowRamSettings = ExportSettings(aspect = "landscape", resolution = "1920x1080", androidLowRamGuard = true)
         assertEquals(1280 to 720, lowRamSettings.resolvedDimensions(deviceRamGb = 4))
+    }
+
+    @Test
+    fun testSpeedAwareTimelineDurationAndStarts() {
+        val asset = MediaAsset(id = "a1", name = "Clip.mp4", kind = AssetKind.VIDEO, durationSec = 10.0)
+        val assetsById = mapOf("a1" to asset)
+        val fastClip = TimelineClip(id = "fast", assetId = "a1", track = TimelineTrack.VIDEO, startAt = 0.0, trimIn = 0.0, trimOut = 6.0, speed = 2.0)
+        val slowClip = TimelineClip(id = "slow", assetId = "a1", track = TimelineTrack.VIDEO, startAt = 3.0, trimIn = 0.0, trimOut = 4.0, speed = 0.5)
+
+        val resolved = TimelineEngine.starts(listOf(fastClip, slowClip), assetsById)
+        assertEquals(3.0, resolved[0].duration, 1e-4)
+        assertEquals(8.0, resolved[1].duration, 1e-4)
+        assertEquals(11.0, TimelineEngine.calcProjectDuration(listOf(fastClip, slowClip), assetsById), 1e-4)
+    }
+
+    @Test
+    fun testActiveVisualLayersTrackZOrder() {
+        val asset = MediaAsset(id = "a1", name = "Img.png", kind = AssetKind.IMAGE, durationSec = 10.0)
+        val assetsById = mapOf("a1" to asset)
+        val overlayEarly = TimelineClip(id = "ov", assetId = "a1", track = TimelineTrack.OVERLAY, startAt = 0.0, trimOut = 5.0)
+        val video2Mid = TimelineClip(id = "v2", assetId = "a1", track = TimelineTrack.VIDEO2, startAt = 0.5, trimOut = 5.0)
+        val videoLate = TimelineClip(id = "v1", assetId = "a1", track = TimelineTrack.VIDEO, startAt = 1.0, trimOut = 5.0)
+        val textClip = TimelineClip(id = "tx", track = TimelineTrack.TEXT, startAt = 0.0, trimOut = 5.0, text = "Hi")
+
+        val resolved = TimelineEngine.starts(listOf(overlayEarly, video2Mid, videoLate, textClip), assetsById)
+        val trackStates = TimelineTrack.entries.associateWith { TrackState() }
+        val layers = TimelineEngine.activeVisualLayers(resolved, playheadSec = 2.0, trackStates = trackStates)
+        assertEquals(listOf("v1", "v2", "ov"), layers.map { it.clip.id })
+
+        val hiddenV2 = trackStates + (TimelineTrack.VIDEO2 to TrackState(hidden = true))
+        val filtered = TimelineEngine.activeVisualLayers(resolved, playheadSec = 2.0, trackStates = hiddenV2)
+        assertEquals(listOf("v1", "ov"), filtered.map { it.clip.id })
     }
 }

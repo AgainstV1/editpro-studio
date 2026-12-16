@@ -67,15 +67,16 @@ reach neither.
 | Scale, Opacity, Rotation, Position, Flip | yes | yes |
 | 3D Tilt / Swivel | yes | yes |
 | Anamorphic Squeeze | yes | yes |
-| Text / titles | yes | yes |
-| **Blur** | **no** | **no** |
-| **Hue Shift** | **no** | **no** |
-| **Film Grain** | **no** | **no** |
+| Corner Radius | yes | yes |
+| Text / titles (with font, outline, shadow) | yes | yes |
+| **Hue Shift** | yes | yes |
+| **Blur** | yes | **no** (labelled `preview only`) |
+| **Film Grain** | yes | **no** (labelled `preview only`) |
 | **Shutter Motion Blur** | **no** | **no** |
 | **Chromatic Aberration** | **no** | **no** |
 
-The five controls in bold now carry a **"· not rendered yet"** label in the inspector so they are
-not mistaken for working effects. Their values are still stored in the project file, so
+The controls marked `not rendered yet` or `preview only` are labelled directly in the inspector so
+they are not mistaken for exported effects. Their values are still stored in the project file, so
 implementing them later will light up existing projects rather than requiring a migration.
 
 Audio is a partial story. **Volume, fades and volume automation are applied** in both preview and
@@ -85,10 +86,10 @@ the preview or the exported audio.
 
 ## Known gaps and follow-ups
 
-- **Export audio is a basic mix.** Volume, fades and automation are honoured; pan, EQ,
-  compression, de-essing and reverb are not. Audio is capped at 5 minutes per render, resampling
-  is nearest-neighbour, and clip `speed` shifts pitch rather than time-stretching. Solo is not
-  re-resolved for export (mute and hide are).
+- **Export audio is a basic mix.** Volume, fades and automation are honoured, and mute/hide/solo
+  are resolved; pan, EQ, compression, de-essing and reverb are not. Audio is capped at 5 minutes per
+  render, resampling is nearest-neighbour, and clip `speed` shifts pitch rather than
+  time-stretching.
 - **Gallery publishing is best-effort.** On Android 10+ it goes through MediaStore and needs no
   permission; on Android 8–9 it needs `WRITE_EXTERNAL_STORAGE` and falls back to a message if
   that is denied. A publish failure never fails the export.

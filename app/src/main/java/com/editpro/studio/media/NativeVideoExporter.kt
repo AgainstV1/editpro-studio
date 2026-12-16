@@ -1,5 +1,6 @@
 package com.editpro.studio.media
 
+import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -9,12 +10,14 @@ import android.graphics.Color
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.media.Image
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -34,6 +37,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.coroutines.coroutineContext
 import kotlin.math.max
 import kotlin.math.min
@@ -81,7 +87,13 @@ object NativeVideoExporter {
             )
         }
 
-        val (width, height) = settings.resolvedDimensions(deviceRamGb = 8)
+        val deviceRamGb = runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val mi = ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(mi)
+            if (mi.totalMem > 0L) (mi.totalMem / (1024L * 1024L * 1024L)).toInt().coerceAtLeast(1) else 8
+        }.getOrDefault(8)
+        val (width, height) = settings.resolvedDimensions(deviceRamGb = deviceRamGb)
         val fps = settings.fps.coerceIn(24, 60)
         val bitrate = ((width * height * fps * 0.14) * 0.88.pow((settings.crf - 18) / 2.0)).roundToInt()
             .coerceIn(800_000, 24_000_000)
@@ -95,8 +107,9 @@ object NativeVideoExporter {
         // Exports live in the app's private FILES directory, not the cache: Android is free to
         // clear the cache at any time, which would silently destroy a finished render.
         val exportDir = File(context.filesDir, "exports").apply { mkdirs() }
-        val safeTitle = projectName.replace(Regex("[^a-zA-Z0-9_-]+"), "_").take(50).ifEmpty { "EditPro_Project" }
-        val outputFile = File(exportDir, "${safeTitle}_AndroidTurbo.mp4")
+        val safeTitle = projectName.replace(Regex("[^a-zA-Z0-9_-]+"), "_").take(40).ifEmpty { "EditPro_Project" }
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val outputFile = File(exportDir, "${safeTitle}_${stamp}.mp4")
         if (outputFile.exists()) outputFile.delete()
 
         onProgress(2, "Initializing Android Hardware H.264 encoder (${width}×${height} @ ${fps}fps)…")
@@ -125,7 +138,7 @@ object NativeVideoExporter {
             // Mix and encode the timeline's audio into an AAC track. Deliberately wrapped: if
             // anything in the audio path fails, the video must still export (just silent).
             val encodedAudio = try {
-                TimelineAudioEncoder.encode(started, assetsById, trackStates, fromSec, toSec)
+                TimelineAudioEncoder.encode(started, assetsById, trackStates, fromSec, fromSec + renderDuration)
             } catch (_: Exception) {
                 null
             }
@@ -221,14 +234,25 @@ object NativeVideoExporter {
                 )
 
                 frameBitmap.getPixels(argbPixels, 0, width, 0, 0, width, height)
-                argbToNv12(argbPixels, yuvBuffer, width, height)
 
-                val inIdx = encoder.dequeueInputBuffer(15_000L)
-                if (inIdx >= 0) {
+                var inIdx = encoder.dequeueInputBuffer(15_000L)
+                while (inIdx < 0) {
+                    coroutineContext.ensureActive()
+                    drainEncoder(endOfStream = false)
+                    inIdx = encoder.dequeueInputBuffer(15_000L)
+                }
+                val ptsUs = ((frameIdx.toDouble() / fps) * 1_000_000.0).toLong()
+                val inputImage = runCatching { encoder.getInputImage(inIdx) }.getOrNull()
+                if (inputImage != null && writeArgbToYuvImage(argbPixels, inputImage, width, height)) {
+                    // Size comes from the image we just wrote into, not from yuvBuffer, which is
+                    // untouched on this path.
+                    val imageBytes = inputImage.planes.sumOf { it.buffer.capacity() }
+                    encoder.queueInputBuffer(inIdx, 0, imageBytes, ptsUs, 0)
+                } else {
+                    argbToNv12(argbPixels, yuvBuffer, width, height)
                     val inputBuf = encoder.getInputBuffer(inIdx)
                     inputBuf?.clear()
                     inputBuf?.put(yuvBuffer)
-                    val ptsUs = ((frameIdx.toDouble() / fps) * 1_000_000.0).toLong()
                     encoder.queueInputBuffer(inIdx, 0, yuvBuffer.size, ptsUs, 0)
                 }
                 drainEncoder(endOfStream = false)
@@ -268,9 +292,11 @@ object NativeVideoExporter {
                 message = "Exported ${outputFile.name} ($sizeKb KB)"
             )
         } catch (e: kotlinx.coroutines.CancellationException) {
+            runCatching { outputFile.delete() }
             // Cooperative cancellation must propagate, not be reported as a render failure.
             throw e
         } catch (e: Exception) {
+            runCatching { outputFile.delete() }
             ExportResult(
                 success = false,
                 message = "Export failed: ${e.message ?: e.javaClass.simpleName}"
@@ -302,12 +328,7 @@ object NativeVideoExporter {
         }
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
 
-        val activeVisuals = allResolved.filter { rc ->
-            rc.clip.track.isVisual &&
-                trackStates[rc.clip.track]?.hidden != true &&
-                playheadSec >= rc.start &&
-                playheadSec <= rc.end
-        }
+        val activeVisuals = TimelineEngine.activeVisualLayers(allResolved, playheadSec, trackStates)
 
         var maxVignette = 0.0
         for (rc in activeVisuals) {
@@ -352,6 +373,18 @@ object NativeVideoExporter {
                 sc * (if (c.flipH) -1f else 1f),
                 sc * squeezeY * (if (c.flipV) -1f else 1f)
             )
+            if (c.cornerRadius > 0) {
+                val radiusPx = c.cornerRadius * min(width / 1280f, height / 720f)
+                val clipPath = Path().apply {
+                    addRoundRect(
+                        RectF(-width / 2f, -height / 2f, width / 2f, height / 2f),
+                        radiusPx,
+                        radiusPx,
+                        Path.Direction.CW
+                    )
+                }
+                canvas.clipPath(clipPath)
+            }
 
             val layerPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
                 alpha = (finalAlpha * 255).roundToInt().coerceIn(0, 255)
@@ -385,7 +418,8 @@ object NativeVideoExporter {
                     if (ret != null) {
                         val targetUs = max(0L, ((c.trimIn + localT * c.speed) * 1_000_000.0).toLong())
                         val vBmp = try {
-                            ret.getFrameAtTime(targetUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                            ret.getFrameAtTime(targetUs, MediaMetadataRetriever.OPTION_CLOSEST)
+                                ?: ret.getFrameAtTime(targetUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                         } catch (_: Exception) {
                             null
                         }
@@ -490,6 +524,53 @@ object NativeVideoExporter {
         val dh = bh * ratio
         val dst = RectF(-dw / 2f, -dh / 2f, dw / 2f, dh / 2f)
         canvas.drawBitmap(bmp, null, dst, paint)
+    }
+
+    /**
+     * Writes [argb] into [image]'s planes. Returns false if the image does not have the three
+     * planes a YUV420 frame needs, so the caller can fall back rather than queue untouched data.
+     */
+    private fun writeArgbToYuvImage(argb: IntArray, image: Image, width: Int, height: Int): Boolean {
+        val planes = image.planes
+        if (planes.size < 3) return false
+        val yPlane = planes[0]
+        val uPlane = planes[1]
+        val vPlane = planes[2]
+        val yBuf = yPlane.buffer
+        val uBuf = uPlane.buffer
+        val vBuf = vPlane.buffer
+        val yRowStride = yPlane.rowStride
+        val yPixStride = yPlane.pixelStride
+        val uRowStride = uPlane.rowStride
+        val uPixStride = uPlane.pixelStride
+        val vRowStride = vPlane.rowStride
+        val vPixStride = vPlane.pixelStride
+
+        var index = 0
+        for (j in 0 until height) {
+            val yRowOffset = j * yRowStride
+            val uvRow = j shr 1
+            val uRowOffset = uvRow * uRowStride
+            val vRowOffset = uvRow * vRowStride
+            for (i in 0 until width) {
+                val c = argb[index++]
+                val r = (c shr 16) and 0xFF
+                val g = (c shr 8) and 0xFF
+                val b = c and 0xFF
+
+                val y = ((66 * r + 129 * g + 25 * b + 128) shr 8) + 16
+                yBuf.put(yRowOffset + i * yPixStride, y.coerceIn(0, 255).toByte())
+
+                if ((j and 1) == 0 && (i and 1) == 0) {
+                    val uvCol = i shr 1
+                    val u = ((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128
+                    val v = ((112 * r - 94 * g - 18 * b + 128) shr 8) + 128
+                    uBuf.put(uRowOffset + uvCol * uPixStride, u.coerceIn(0, 255).toByte())
+                    vBuf.put(vRowOffset + uvCol * vPixStride, v.coerceIn(0, 255).toByte())
+                }
+            }
+        }
+        return true
     }
 
     private fun argbToNv12(argb: IntArray, yuv: ByteArray, width: Int, height: Int) {

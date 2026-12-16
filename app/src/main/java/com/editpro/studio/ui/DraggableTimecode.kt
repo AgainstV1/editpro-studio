@@ -31,12 +31,14 @@ fun DraggableTimecode(
     color: Color = LocalEditProPalette.current.accent,
     fontSize: TextUnit = 12.sp,
     background: Color = Color.Transparent,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    onDragStart: () -> Unit = {}
 ) {
     val palette = LocalEditProPalette.current
     var dragging by remember { mutableStateOf(false) }
     val latestOnDelta by rememberUpdatedState(onDelta)
     val latestSecPerDp by rememberUpdatedState(secondsPerDp)
+    val latestOnDragStart by rememberUpdatedState(onDragStart)
 
     Text(
         text = formatTimecode(seconds),
@@ -55,7 +57,10 @@ fun DraggableTimecode(
                 if (enabled) {
                     Modifier.pointerInput(Unit) {
                         detectHorizontalDragGestures(
-                            onDragStart = { dragging = true },
+                            onDragStart = {
+                                dragging = true
+                                latestOnDragStart()
+                            },
                             onDragEnd = { dragging = false },
                             onDragCancel = { dragging = false }
                         ) { change, dragAmount ->

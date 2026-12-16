@@ -44,7 +44,7 @@ object WebAssetFetcher {
                 readTimeout = READ_TIMEOUT_MS
                 instanceFollowRedirects = true
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "EditProStudio/2.6 (Android)")
+                setRequestProperty("User-Agent", "EditProStudio/3.0 (Android)")
                 setRequestProperty("Accept", "image/*,video/*,audio/*,*/*")
             }
 

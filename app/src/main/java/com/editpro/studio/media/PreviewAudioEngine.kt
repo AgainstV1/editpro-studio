@@ -61,7 +61,8 @@ class PreviewAudioEngine {
                 val delayMs = ((rc.start - fromSec) * 1000.0).toLong()
                 if (delayMs > 0L) delay(delayMs)
 
-                val offsetSec = clip.trimIn + (fromSec - rc.start).coerceAtLeast(0.0)
+                val speed = clip.speed.coerceIn(0.25, 4.0)
+                val offsetSec = clip.trimIn + (fromSec - rc.start).coerceAtLeast(0.0) * speed
                 val player = withContext(Dispatchers.IO) {
                     val p = MediaPlayer()
                     try {
@@ -84,6 +85,11 @@ class PreviewAudioEngine {
 
                 try {
                     player.start()
+                    if (speed != 1.0) {
+                        runCatching {
+                            player.playbackParams = player.playbackParams.setSpeed(speed.toFloat())
+                        }
+                    }
                     active.add(player to clip)
                 } catch (_: Exception) {
                     release(player)
